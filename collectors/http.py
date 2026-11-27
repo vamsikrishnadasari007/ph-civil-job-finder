@@ -14,6 +14,10 @@ class RateLimited(Exception):
     pass
 
 
+class Blocked(Exception):
+    """The site refused us (403) on every try: an anti-bot wall, not a bug in our code."""
+
+
 def client(**headers) -> httpx.Client:
     h = {"User-Agent": UA, "Accept-Language": "en-PH,en;q=0.9"}
     h.update(headers)
@@ -41,6 +45,11 @@ def _req(c, method, url, tries, pause, **kw):
         if r.status_code == 429:
             last = RateLimited(f"429 from {url.split('?')[0]}")
             time.sleep(8 * (attempt + 1))
+            continue
+        if r.status_code == 403:
+            # Bot walls on shared CI IPs (e.g. JobStreet from GitHub runners) are often brief.
+            last = Blocked(f"403 from {url.split('?')[0]}")
+            time.sleep(6 * (attempt + 1))
             continue
         if r.status_code >= 500:
             last = httpx.HTTPStatusError(f"{r.status_code}", request=r.request, response=r)

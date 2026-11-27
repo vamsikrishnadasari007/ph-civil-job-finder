@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
 from collectors import indeed, jobstreet, kalibrr, linkedin  # noqa: E402
+from collectors.http import Blocked, RateLimited  # noqa: E402
 from pipeline import extract  # noqa: E402
 from pipeline.dedupe import dedupe_key  # noqa: E402
 from pipeline.filters import classify  # noqa: E402
@@ -89,7 +90,9 @@ def run_source(name, mod, mode, db, dry) -> dict:
         print(f"[{name}] FAILED after {time.time() - t0:.0f}s: {type(e).__name__}: {e}", flush=True)
         if run_id is not None:
             db.finish_run(run_id, ok=False, error=f"{type(e).__name__}: {e}")
-        return dict(ok=False, new=0)
+        # Being blocked or rate-limited by a job site is expected now and then; it is logged in
+        # scrape_runs (and shown on the site) but is not an outage of our own pipeline.
+        return dict(ok=False, new=0, blocked=isinstance(e, (Blocked, RateLimited)))
 
 
 def main():
@@ -131,8 +134,12 @@ def main():
             from reclassify import reclassify
             reclassify(db)          # apply any filter changes to jobs saved earlier
     print("Summary:", results)
-    # Exit non-zero only if every site that ran failed (so the scheduler flags a real outage).
-    if results and not any(r["ok"] for r in results.values()):
+    blocked = [n for n, r in results.items() if r.get("blocked")]
+    for n in blocked:
+        print(f"::warning::{n} blocked or rate-limited this run; it will be retried next run")
+    # Exit non-zero only if every site that ran failed for a reason other than being blocked
+    # (so the scheduler flags a real outage, not a site's temporary bot wall).
+    if results and not any(r["ok"] for r in results.values()) and len(blocked) < len(results):
         sys.exit(1)
 
 
