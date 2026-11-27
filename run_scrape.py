@@ -4,6 +4,7 @@
     python run_scrape.py --mode full             # nightly: 14-day sweep, expire old jobs
     python run_scrape.py --mode quick --force    # ignore cadence (run every site now)
     python run_scrape.py --only jobstreet,kalibrr
+    python run_scrape.py --skip jobstreet        # JobStreet has its own 3-hourly workflow
     python run_scrape.py --dry-run               # collect + filter, print, write nothing
 
 A site that fails or is blocked never stops the others; the failure is logged in scrape_runs
@@ -21,16 +22,21 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
-from collectors import indeed, jobstreet, kalibrr, linkedin  # noqa: E402
+from collectors import alerts, bossjob, indeed, jobstreet, kalibrr, linkedin, philjobnet  # noqa: E402
 from collectors.http import Blocked, RateLimited  # noqa: E402
 from pipeline import extract  # noqa: E402
 from pipeline.dedupe import dedupe_key  # noqa: E402
 from pipeline.filters import classify  # noqa: E402
 from pipeline.model import Job  # noqa: E402
 
-COLLECTORS = {"JobStreet": jobstreet, "Kalibrr": kalibrr, "Indeed": indeed, "LinkedIn": linkedin}
+COLLECTORS = {"JobStreet": jobstreet, "Kalibrr": kalibrr, "Indeed": indeed, "LinkedIn": linkedin,
+              "Bossjob": bossjob, "PhilJobNet": philjobnet, "Alerts": alerts}
 # Minutes between quick runs per site (GitHub's scheduler fires every 30 min).
-CADENCE_MIN = {"JobStreet": 30, "Kalibrr": 30, "Indeed": 60, "LinkedIn": 180}
+CADENCE_MIN = {"JobStreet": 180, "Kalibrr": 30, "Indeed": 60, "LinkedIn": 180,
+               "Bossjob": 180, "PhilJobNet": 1440, "Alerts": 30}
+# Rationed sites: the cadence counts from the last ATTEMPT (a block does not make them retry
+# sooner), and neither --force, "Search now" nor the nightly full run can bypass it.
+RATIONED = {"JobStreet", "Bossjob", "PhilJobNet"}
 SLACK_MIN = 8          # scheduler jitter: a site due "in 5 minutes" still runs now
 EXPIRE_AFTER_DAYS = 3  # full sweep: not seen for this long → no longer listed
 PURGE_AFTER_DAYS = 30
@@ -59,7 +65,7 @@ def run_source(name, mod, mode, db, dry) -> dict:
     t0 = time.time()
     run_id = None if dry else db.start_run(name, mode)
     try:
-        known = {} if dry else db.known(name)
+        known = {} if dry else db.known(getattr(mod, "PLATFORM", name))
         collected = mod.collect(mode=mode, known=known, log=lambda m: print(m, flush=True))
         # The same posting can come back from several keyword searches: keep one (fullest text).
         unique: dict[str, Job] = {}
@@ -80,7 +86,8 @@ def run_source(name, mod, mode, db, dry) -> dict:
         if not dry:
             db.upsert_postings(upserts)
             db.touch(touch)
-            if mode == "full":
+            # Rationed sites see one page per role, too little to judge that a job was taken down.
+            if mode == "full" and name not in RATIONED and not hasattr(mod, "PLATFORM"):
                 db.expire(name, datetime.now(timezone.utc) - timedelta(days=EXPIRE_AFTER_DAYS))
             db.finish_run(run_id, ok=True, fetched=len(jobs), new=new)
         print(f"[{name}] ok in {time.time() - t0:.0f}s: {len(jobs)} role matches, {new} new, "
@@ -99,6 +106,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["quick", "full"], default="quick")
     ap.add_argument("--only", default="", help="comma-separated site names")
+    ap.add_argument("--skip", default="", help="comma-separated site names to leave out")
     ap.add_argument("--force", action="store_true", help="ignore per-site cadence")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
@@ -108,17 +116,25 @@ def main():
         from db import DB
         db = DB()
     only = {s.strip().lower() for s in a.only.split(",") if s.strip()}
-    last_ok = db.last_ok() if (db and a.mode == "quick" and not a.force) else {}
+    skip = {s.strip().lower() for s in a.skip.split(",") if s.strip()}
+    last_ok = db.last_ok() if db else {}
+    last_try = db.last_started() if db else {}
     now = datetime.now(timezone.utc)
+    never = datetime.min.replace(tzinfo=timezone.utc)
 
     results = {}
     for name, mod in COLLECTORS.items():
-        if only and name.lower() not in only:
+        if (only and name.lower() not in only) or name.lower() in skip:
             continue
-        due_at = last_ok.get(name, datetime.min.replace(tzinfo=timezone.utc)) + \
-            timedelta(minutes=CADENCE_MIN[name] - SLACK_MIN)
-        if a.mode == "quick" and not a.force and now < due_at:
-            print(f"[{name}] skipped: next quick run due {due_at:%H:%M} UTC")
+        if hasattr(mod, "configured") and not mod.configured():
+            print(f"[{name}] skipped: not configured")
+            continue
+        rationed = name in RATIONED
+        since = (last_try if rationed else last_ok).get(name, never)
+        due_at = since + timedelta(minutes=CADENCE_MIN[name] - SLACK_MIN)
+        gated = rationed or (a.mode == "quick" and not a.force)
+        if gated and now < due_at:
+            print(f"[{name}] skipped: next run due {due_at:%H:%M} UTC")
             continue
         print(f"[{name}] {a.mode} run…", flush=True)
         results[name] = run_source(name, mod, a.mode, db, a.dry_run)

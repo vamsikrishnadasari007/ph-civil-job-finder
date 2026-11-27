@@ -179,7 +179,7 @@
       (v) => F.areas.includes(v), true, (v) => { F.areas = toggleIn(F.areas, v); update(); });
 
     const pc = facet("platforms", platformsOf);
-    chipGroup($("#f-platform"), Object.keys(DATA.sources).map((p) => ({ label: p, value: p, count: pc[p] || 0 })),
+    chipGroup($("#f-platform"), Object.keys(DATA.sources).filter((p) => p !== "Alerts").map((p) => ({ label: p, value: p, count: pc[p] || 0 })),
       (v) => F.platforms.includes(v), true, (v) => { F.platforms = toggleIn(F.platforms, v); update(); });
 
     const active = F.roles.length + F.exps.length + F.areas.length + F.platforms.length + (F.q ? 1 : 0) + (F.salary ? 1 : 0) + (F.email ? 1 : 0);

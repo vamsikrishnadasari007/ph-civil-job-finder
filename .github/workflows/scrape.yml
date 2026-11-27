@@ -25,6 +25,9 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      # Optional: job-alert mailbox (Alerts source is skipped when these are not set).
+      ALERTS_IMAP_USER: ${{ secrets.ALERTS_IMAP_USER }}
+      ALERTS_IMAP_PASSWORD: ${{ secrets.ALERTS_IMAP_PASSWORD }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -39,4 +42,4 @@ jobs:
           if [ "${{ github.event.schedule }}" = "17 18 * * *" ]; then MODE=full; fi
           FORCE=""
           if [ "${{ github.event.inputs.force }}" = "true" ]; then FORCE="--force"; fi
-          python run_scrape.py --mode "${MODE:-quick}" $FORCE
+          python run_scrape.py --mode "${MODE:-quick}" $FORCE --skip jobstreet   # JobStreet: jobstreet.yml

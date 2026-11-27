@@ -156,3 +156,37 @@ EXTRA_LINKS = [
     ("Google Jobs: Site Engineer Metro Manila", "https://www.google.com/search?q=site+engineer+jobs+metro+manila&ibp=htl;jobs"),
     ("Google Jobs: Quantity Surveyor Metro Manila", "https://www.google.com/search?q=quantity+surveyor+jobs+metro+manila&ibp=htl;jobs"),
 ]
+
+# --------------------------------------------------------------------------------------
+# JobStreet: canonical slug pages only (robots.txt allows /{slug}-jobs and /job/{id};
+# it disallows /api/jobsearch/, /graphql and any other query string, so no ?page=N).
+# --------------------------------------------------------------------------------------
+JOBSTREET_SLUGS = [
+    "site-engineer", "cost-estimator", "quantity-surveyor",
+    "office-engineer", "project-engineer", "civil-engineer",
+]
+# Optional area suffixes, e.g. "in-Makati-City-Metro-Manila" → /site-engineer-jobs/in-Makati-City-Metro-Manila.
+# None = nationwide (classify() still keeps only her areas). Pages = slugs × areas, capped per run.
+JOBSTREET_AREAS: list = [None]
+
+# --------------------------------------------------------------------------------------
+# Bossjob: /jobs?keywords=... (robots.txt disallows ?page=, so page 1 per keyword only).
+# --------------------------------------------------------------------------------------
+BOSSJOB_KEYWORDS = SEARCH_KEYWORDS_LIGHT
+
+# --------------------------------------------------------------------------------------
+# PhilJobNet (DOLE): keyword search. The site restricts by IP (Azure "Ip Forbidden"),
+# so from GitHub's runners it is expected to be blocked.
+# --------------------------------------------------------------------------------------
+PHILJOBNET_SEARCH = "https://philjobnet.gov.ph/job-vacancies/?keyword={kw}"
+PHILJOBNET_KEYWORDS = ["civil engineer", "site engineer", "estimator", "quantity surveyor"]
+
+# --------------------------------------------------------------------------------------
+# Job-alert emails (JobStreet alerts + Google Alerts for site:ph.jobstreet.com), read over IMAP.
+# Credentials come from env: ALERTS_IMAP_USER, ALERTS_IMAP_PASSWORD (Gmail: an app password).
+# --------------------------------------------------------------------------------------
+ALERTS_IMAP_HOST = "imap.gmail.com"
+ALERTS_FOLDER = "JobAlerts"                 # Gmail label the filter puts alert mails under
+ALERTS_PROCESSED_FOLDER = "JobAlerts/processed"
+# Alerts are set up for her areas on JobStreet itself; used when an alert gives no location.
+ALERTS_DEFAULT_LOCATION = "Metro Manila"

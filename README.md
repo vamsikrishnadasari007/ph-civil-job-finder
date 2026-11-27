@@ -1,8 +1,8 @@
 # Jobs for My Love 💛
 
 Entry-level civil engineering jobs in Metro Manila and nearby: Site Engineer, Cost Estimator, Assistant QS,
-Office Engineer, Project Engineer, Cost Control Engineer. Collected from JobStreet, Indeed, LinkedIn and Kalibrr
-and stored in Supabase. A phone-friendly site on Vercel shows them with filters, Saved/Applied marks and an
+Office Engineer, Project Engineer, Cost Control Engineer. Collected from JobStreet, Bossjob, Indeed, LinkedIn,
+Kalibrr, PhilJobNet and job-alert e-mails, and stored in Supabase. A phone-friendly site on Vercel shows them with filters, Saved/Applied marks and an
 Excel download.
 
 ## Filters applied automatically
@@ -23,6 +23,37 @@ scheduler ─┬─ every 30 min: run_scrape.py --mode quick   (JobStreet+Kalibr
      Vercel: site/ + api/jobs · api/status · api/pin · api/refresh   (service key stays server-side)
 ```
 
+## Sources and how often each is read
+| Source | How | Cadence | Notes |
+|---|---|---|---|
+| JobStreet | `/{role}-jobs` pages, JSON island `window.SEEK_REDUX_DATA` | 3 h, own workflow `jobstreet.yml` | robots.txt disallows `/api/jobsearch/`, `/graphql` and `?page=`; ≤6 list + ≤10 detail pages per run |
+| Bossjob | `/jobs?keywords=` page 1, embedded Next.js / JobPosting JSON | 3 h | robots.txt disallows `?page=` |
+| Kalibrr | public job-board JSON | 30 min | |
+| Indeed | python-jobspy | 1 h | |
+| LinkedIn | public guest pages | 3 h | |
+| PhilJobNet | keyword search | daily | Azure IP restriction: usually 403 from GitHub (logged as blocked) |
+| Alerts | IMAP: JobStreet alert mails + Google Alerts | 30 min | skipped until the mailbox secrets are set |
+
+A blocked site (403, Cloudflare challenge, page without its data) is logged in `scrape_runs` and shown on the
+site, but never fails the workflow. JobStreet, Bossjob and PhilJobNet count their cadence from the last attempt,
+so a block never makes them retry sooner, and `--force` / "Search now" cannot bypass it.
+`keepalive.yml` makes one empty commit a month so GitHub doesn't disable the schedules after 60 days.
+
+## Job-alert e-mails (JobStreet coverage without crawling)
+1. Use a Gmail account for alerts. Turn on 2-Step Verification, then create an **app password**
+   (Google Account → Security → App passwords).
+2. **JobStreet alerts:** on ph.jobstreet.com, search each role (Site Engineer, Cost Estimator, Quantity Surveyor,
+   Office Engineer, Project Engineer, Civil Engineer) in Metro Manila and nearby, then *Save search* with daily e-mails.
+3. **Google Alerts** (google.com/alerts), one per role, "As-it-happens", "All results", delivered to that Gmail:
+   `site:ph.jobstreet.com "site engineer"`, `site:ph.jobstreet.com "cost estimator"`,
+   `site:ph.jobstreet.com "quantity surveyor"`, `site:ph.jobstreet.com "office engineer"`,
+   `site:ph.jobstreet.com "project engineer"`, `site:ph.jobstreet.com "civil engineer"`.
+4. **Gmail filter:** Settings → Filters → Create filter →
+   From: `jobstreet.com OR googlealerts-noreply@google.com` → *Skip the Inbox*, *Apply the label* `JobAlerts`.
+   Also create the label `JobAlerts/processed` (the scraper moves handled mails there; it never deletes).
+5. GitHub repo secrets: `ALERTS_IMAP_USER` (the Gmail address) and `ALERTS_IMAP_PASSWORD` (the app password).
+   Locally, put the same two lines in `.env.local`.
+
 ## One-time setup
 1. **Supabase → SQL Editor:** run `supabase/schema.sql` (only creates the `jobfinder` schema; it doesn't touch JARVIS tables).
 2. **Supabase → Project Settings → Data API → Exposed schemas:** add `jobfinder`.
@@ -33,7 +64,7 @@ scheduler ─┬─ every 30 min: run_scrape.py --mode quick   (JobStreet+Kalibr
 ## Local use
 ```
 python -m venv .venv && .venv\Scripts\pip install -r requirements.txt
-.venv\Scripts\python -m pytest -q tests                  # 57 filter tests
+.venv\Scripts\python -m pytest -q tests                  # filter + collector tests (offline fixtures)
 .venv\Scripts\python run_scrape.py --mode full            # first fill
 .venv\Scripts\python run_scrape.py --mode quick           # what the scheduler runs
 .venv\Scripts\python run_scrape.py --dry-run --only jobstreet

@@ -7,7 +7,7 @@ from datetime import datetime
 from pipeline.model import Job
 
 # Order of preference for which copy becomes the "main" card (richest data first).
-PLATFORM_RANK = {"JobStreet": 0, "Kalibrr": 1, "Indeed": 2, "LinkedIn": 3}
+PLATFORM_RANK = {"JobStreet": 0, "Kalibrr": 1, "Bossjob": 2, "Indeed": 3, "LinkedIn": 4, "PhilJobNet": 5}
 
 _CO_NOISE = re.compile(
     r"\b(inc|incorporated|corp|corporation|co|company|ltd|limited|phils?|philippines|opc|"

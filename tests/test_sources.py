@@ -1,0 +1,192 @@
+"""Offline checks for the JobStreet / Bossjob / alert-mail collectors (fixtures only, no network)."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pytest  # noqa: E402
+
+from collectors import alerts, bossjob, jobstreet  # noqa: E402
+from collectors.http import Blocked  # noqa: E402
+from pipeline.filters import experience_label  # noqa: E402
+
+FIX = Path(__file__).resolve().parent / "fixtures"
+
+
+def fx(name: str) -> str:
+    return (FIX / name).read_text(encoding="utf-8")
+
+
+# ------------------------------------------------------------------ JobStreet
+class FakeSite:
+    """Stands in for jobstreet.fetch: list pages return `list_html`, /job/{id} returns a detail page."""
+
+    def __init__(self, list_html, detail_html=None):
+        self.list_html, self.detail_html = list_html, detail_html or fx("jobstreet_detail.html")
+        self.calls = []
+
+    def __call__(self, c, url):
+        self.calls.append(url)
+        return self.detail_html if "/job/" in url else self.list_html
+
+    def details(self):
+        return [u for u in self.calls if "/job/" in u]
+
+
+@pytest.fixture
+def no_wait(monkeypatch):
+    monkeypatch.setattr(jobstreet, "sleep", lambda s: None)
+    monkeypatch.setattr(jobstreet, "monotonic", lambda: 0.0)
+
+
+def test_island_parses_every_field():
+    jobs = jobstreet.island_jobs(fx("jobstreet_list.html"))
+    assert len(jobs) == 2
+    j = jobstreet.to_job(jobs[0])
+    assert (j.platform, j.platform_id, j.title) == ("JobStreet", "88000001", "Site Engineer")
+    assert j.company == "Acme Builders Inc."
+    assert j.url == "https://ph.jobstreet.com/job/88000001"
+    assert j.location == "Makati City, Metro Manila"
+    assert j.posted_at == "2026-11-27T02:15:00Z" and j.posted_precision == "exact"
+    assert j.salary == "₱25,000 – ₱30,000 per month"
+    assert j.work_type == "Full time"
+    assert "Fresh graduates welcome" in j.description and "HMO" in j.description
+    assert "must NOT be used" not in j.description            # island, not the DOM card
+
+
+def test_detail_island():
+    d = jobstreet.island_detail(fx("jobstreet_detail.html"), "88000001")
+    assert d["isExpired"] is False and "Site Engineer" in d["content"]
+
+
+def test_urls_are_canonical_slug_pages_only():
+    urls = jobstreet.list_urls()
+    assert 0 < len(urls) <= jobstreet.MAX_SLUGS
+    for u in urls:
+        assert u.startswith("https://ph.jobstreet.com/") and u.endswith("-jobs")
+        assert "?" not in u and "/api/" not in u and "graphql" not in u
+
+
+@pytest.mark.parametrize("page", ["jobstreet_blocked.html", "jobstreet_empty.html"])
+def test_missing_island_or_empty_jobs_is_blocked(no_wait, monkeypatch, page):
+    assert jobstreet.island_jobs(fx(page)) is None
+    site = FakeSite(fx(page))
+    monkeypatch.setattr(jobstreet, "fetch", site)
+    with pytest.raises(Blocked):
+        jobstreet.collect(log=lambda m: None)
+    # two retries per slug before declaring it blocked, and never a detail page
+    assert len(site.calls) == 3 * len(jobstreet.list_urls())
+    assert not site.details()
+
+
+def test_all_blocked_run_exits_zero(no_wait, monkeypatch, capsys):
+    import run_scrape
+    monkeypatch.setattr(jobstreet, "fetch", FakeSite(fx("jobstreet_blocked.html")))
+    monkeypatch.setattr(sys, "argv", ["run_scrape.py", "--dry-run", "--only", "jobstreet"])
+    run_scrape.main()                                          # must not raise SystemExit(1)
+    out = capsys.readouterr().out
+    assert "'blocked': True" in out and "::warning::JobStreet" in out
+
+
+def test_long_listing_description_skips_detail_fetch(no_wait, monkeypatch):
+    long = "Fresh graduates welcome. " + "Supervise site works. " * 20
+    html = fx("jobstreet_list.html").replace("Fresh graduates welcome. Licensed CE.", long)
+    site = FakeSite(html)
+    monkeypatch.setattr(jobstreet, "fetch", site)
+    jobs = jobstreet.collect(log=lambda m: None)
+    assert [j.platform_id for j in jobs] == ["88000001"]
+    assert not site.details()
+
+
+def test_short_description_fetches_detail_for_new_jobs_only(no_wait, monkeypatch):
+    site = FakeSite(fx("jobstreet_list.html"))
+    monkeypatch.setattr(jobstreet, "fetch", site)
+    jobs = jobstreet.collect(log=lambda m: None)
+    assert site.details() == ["https://ph.jobstreet.com/job/88000001"]
+    assert "Makati project" in jobs[0].description
+    site2 = FakeSite(fx("jobstreet_list.html"))
+    monkeypatch.setattr(jobstreet, "fetch", site2)
+    jobstreet.collect(known={"88000001": {"has_description": False}}, log=lambda m: None)
+    assert not site2.details()                                 # stored job: never re-opened
+
+
+def test_detail_cap(no_wait, monkeypatch):
+    items = ",".join(
+        f'{{"id":"8800{n:04d}","title":"Site Engineer","advertiser":{{"description":"Co {n}"}},'
+        f'"locations":[{{"label":"Pasig City, Metro Manila"}}],"teaser":"short"}}' for n in range(25))
+    html = f'<script>window.SEEK_REDUX_DATA = {{"results":{{"results":{{"jobs":[{items}]}}}}}};</script>'
+    site = FakeSite(html)
+    monkeypatch.setattr(jobstreet, "fetch", site)
+    jobstreet.collect(log=lambda m: None)
+    assert len(site.details()) == jobstreet.MAX_DETAILS == 10
+
+
+# ------------------------------------------------------------------ Bossjob
+@pytest.mark.parametrize("level,label", [
+    ("No Exp Required", "Fresh graduates OK"),
+    ("Fresh Graduate/Student", "Fresh graduates OK"),
+    ("<1 Yr Exp", "Less than 1 year"),
+    ("1 - 3 Yrs Exp", "Needs 1+ years"),
+])
+def test_bossjob_experience_mapping(level, label):
+    got, sentence = bossjob.experience(level)
+    assert got == label
+    # the sentence written into the description leads the shared parser to the same label
+    assert experience_label("Site Engineer", sentence)[0] == label
+
+
+# ------------------------------------------------------------------ Alerts
+def raw(name: str) -> bytes:
+    return (FIX / name).read_bytes()
+
+
+def test_jobstreet_alert_parses():
+    jobs = {j.platform_id: j for j in alerts.parse_message(raw("alert_jobstreet.eml"))}
+    assert set(jobs) == {"88000011", "88000012"}
+    a = jobs["88000011"]
+    assert (a.platform, a.title, a.company) == ("JobStreet", "Site Engineer", "Acme Builders Inc.")
+    assert a.location == "Pasig City, Metro Manila"
+    assert a.url == "https://ph.jobstreet.com/job/88000011"
+    assert jobs["88000012"].company == "Bright Homes Realty"
+
+
+def test_google_alert_parses():
+    jobs = {j.platform_id: j for j in alerts.parse_message(raw("alert_google.eml"))}
+    assert set(jobs) == {"88000021", "88000022"}
+    assert jobs["88000021"].title == "Assistant Quantity Surveyor"
+    assert jobs["88000021"].location == "Taguig City, Metro Manila"
+    assert jobs["88000022"].title == "Cost Estimator"
+
+
+def test_malformed_mail_is_skipped():
+    assert alerts.parse_message(raw("alert_malformed.eml")) == []
+    assert alerts.parse_message(b"\x00\x01 garbage") == []
+
+
+class FakeBox:
+    """Folder of alert mails; done() moves a mail out (to 'processed'), never deletes."""
+
+    def __init__(self, mails):
+        self.inbox = dict(enumerate(mails))
+        self.processed = {}
+
+    def uids(self):
+        return list(self.inbox)
+
+    def fetch(self, uid):
+        return self.inbox[uid]
+
+    def done(self, uid):
+        self.processed[uid] = self.inbox.pop(uid)
+
+    def close(self):
+        pass
+
+
+def test_alerts_rerun_inserts_nothing():
+    box = FakeBox([raw("alert_jobstreet.eml"), raw("alert_google.eml"),
+                   raw("alert_jobstreet.eml"), raw("alert_malformed.eml")])
+    first = alerts.collect(mailbox=box, log=lambda m: None)
+    assert sorted(j.platform_id for j in first) == ["88000011", "88000012", "88000021", "88000022"]
+    assert len(box.processed) == 4 and not box.inbox          # all moved, malformed included
+    assert alerts.collect(mailbox=box, log=lambda m: None) == []

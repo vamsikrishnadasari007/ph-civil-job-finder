@@ -102,6 +102,11 @@ class DB:
         rows = self.select_all("source_status", {"select": "source,last_ok_at"})
         return {r["source"]: datetime.fromisoformat(r["last_ok_at"]) for r in rows if r["last_ok_at"]}
 
+    def last_started(self) -> dict[str, datetime]:
+        """Latest run start per source, successful or not (cadence for rationed sites)."""
+        rows = self.select_all("source_status", {"select": "source,started_at"})
+        return {r["source"]: datetime.fromisoformat(r["started_at"]) for r in rows if r["started_at"]}
+
     def start_run(self, source: str, mode: str) -> int:
         r = self._check(self.c.post("/scrape_runs", json={"source": source, "mode": mode},
                                     headers={"Prefer": "return=representation"}))
