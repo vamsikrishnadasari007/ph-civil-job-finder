@@ -6,6 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pytest  # noqa: E402
 
+import config  # noqa: E402
+
 from collectors import alerts, bossjob, jobstreet  # noqa: E402
 from collectors.http import Blocked  # noqa: E402
 from pipeline.filters import experience_label  # noqa: E402
@@ -359,3 +361,31 @@ def test_town_in_other_province_is_outside():
     assert area_of("Plaridel, Bulacan") == "Bulacan"
     assert area_of("EDSA, Quezon City, Metro Manila") == "Metro Manila"
     assert area_of("Talisay, Cebu") == ""
+
+
+def test_bossjob_records_and_fields():
+    recs = {str(d["job_id"]): d for d in bossjob.records(fx("bossjob_list.html"))}
+    assert set(recs) == {"617328", "523783", "512368"}
+    j, lvl = bossjob.to_job(recs["617328"])
+    assert (j.platform, j.title, j.company) == ("Bossjob", "Civil Engineer", "R&M Construction")
+    assert j.url == "https://bossjob.ph/job/project-site-engineer-laguna-617328"
+    assert j.location == "Laguna" and j.salary == "₱50-60K"
+    assert j.work_type == "Full-time, On-site"
+    assert lvl == "<1 Yr Exp" and bossjob.experience(lvl)[0] == "Less than 1 year"
+    j2, l2 = bossjob.to_job(recs["523783"])
+    assert j2.salary == "" and bossjob.experience(l2)[0] == "Needs 1+ years"   # Negotiable dropped
+
+
+def test_bossjob_collect_filters_and_blocks(monkeypatch):
+    page = fx("bossjob_list.html")
+    monkeypatch.setattr(bossjob, "sleep", lambda s: None)
+    monkeypatch.setattr(bossjob, "client", lambda **h: object())
+    monkeypatch.setattr(bossjob, "fetch", lambda c, url: page)
+    monkeypatch.setattr(config, "BOSSJOB_KEYWORDS", ["civil engineer"])
+    jobs = bossjob.collect(log=lambda m: None)
+    ids = sorted(j.platform_id for j in jobs)
+    assert ids == ["523783", "617328"]                 # Field Service Engineer dropped by role match
+    assert "Bossjob experience level: <1 Yr Exp" in next(j for j in jobs if j.platform_id == "617328").description
+    monkeypatch.setattr(bossjob, "fetch", lambda c, url: "<html>Just a moment...</html>")
+    with pytest.raises(Blocked):
+        bossjob.collect(log=lambda m: None)

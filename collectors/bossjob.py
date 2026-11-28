@@ -1,12 +1,19 @@
-"""Bossjob PH: /jobs?keywords={role}, read from the JSON the page embeds (Next.js data or
-schema.org JobPosting), never from the HTML cards.
+"""Bossjob PH: /jobs?keywords={role}, read from the Next.js flight payload the page embeds
+(`self.__next_f`), never the DOM cards and never an internal API.
 
-robots.txt disallows ?page=, so we read page 1 for each keyword only. 3–5 s between requests,
-5 min wall clock, every 3 hours. Bossjob gives an explicit experience level; it is written into
-the description as one plain sentence so the shared experience parser (and reclassify) reads it.
+robots.txt disallows ?page=, ?sort=, ?filter= and friends, so one page per keyword (the
+`?keywords=` search itself is allowed). Each list record carries job_id, job_url, title, company,
+salary, location and an experience tag. The full description lives only on the /job/{id} detail
+page, which Cloudflare challenge-protects ("Just a moment", unsolvable server-side), so we do NOT
+fetch it — a thin listing beats a blocked run. Bossjob gives an explicit experience level; it is
+written into the description as one plain sentence so the shared experience parser (and reclassify)
+reads it.
+
+Cadence 3 hours. A block (no flight records on any keyword) is a normal outcome: exit 0.
 """
 from __future__ import annotations
 
+import json
 import random
 import re
 import time
@@ -14,19 +21,20 @@ from urllib.parse import quote
 
 import config
 from collectors.http import Blocked, client
-from collectors.islands import BROWSER_HEADERS, json_ld, next_data, walk
-from pipeline.filters import match_roles, prefilter_reason
+from collectors.islands import BROWSER_HEADERS
+from pipeline.filters import match_roles
 from pipeline.model import Job, html_to_text
 
 BASE = "https://bossjob.ph"
 SEARCH = BASE + "/jobs?keywords={kw}"
 WALL_S = 5 * 60
 PAUSE = (3.0, 5.0)
-MAX_DETAILS = 15
-SHORT_DESC = 200
 
 sleep = time.sleep
 monotonic = time.monotonic
+
+_PUSH = re.compile(r'self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)', re.S)
+_ARRANGEMENT = re.compile(r"^\s*(On-?site|Remote|Hybrid)\s*-\s*", re.I)
 
 # Bossjob experience level → (label it must end up as, sentence the shared parser understands).
 _EXP_RULES = [
@@ -54,85 +62,69 @@ def experience(level: str) -> tuple[str, str]:
     return "", ""
 
 
-def _s(v) -> str:
-    if isinstance(v, dict):
-        v = v.get("value") or v.get("name") or v.get("label") or ""
-    if isinstance(v, list):
-        return ", ".join(_s(x) for x in v if _s(x))
-    return str(v).strip() if v is not None else ""
+def _flight(html: str) -> str:
+    out = []
+    for c in _PUSH.findall(html or ""):
+        try:
+            out.append(json.loads(f'"{c}"'))
+        except ValueError:
+            continue
+    return "".join(out)
 
 
-def _url(d: dict) -> str:
-    u = _s(d.get("job_url") or d.get("url") or d.get("jobUrl") or "")
-    if u.startswith("/"):
-        u = BASE + u
-    return u if u.startswith("http") else ""
+def _tag_experience(tags: list) -> str:
+    """The job_tags entry that reads as an experience level ('<1 Yr Exp', '1-3 Yrs Exp', ...)."""
+    for t in tags or []:
+        if isinstance(t, str) and re.search(r"exp|yr|fresh|grad|student", t, re.I):
+            return t
+    return ""
 
 
-def _from_next(d: dict):
-    title = _s(d.get("job_title") or d.get("jobTitle"))
-    jid = _s(d.get("id") or d.get("job_id") or d.get("jobId"))
-    url = _url(d)
-    if not (title and jid and url):
-        return None
-    company = d.get("company") if isinstance(d.get("company"), dict) else {}
-    level = _s(d.get("xp_lvl") or d.get("job_experience") or d.get("experience") or d.get("xpLvl"))
-    desc = html_to_text(_s(d.get("job_description") or d.get("description") or d.get("job_description_html")))
-    return Job(
-        platform="Bossjob", platform_id=jid, title=title,
-        company=_s(d.get("company_name") or company.get("name") or d.get("companyName")),
-        url=url,
-        location=_s(d.get("job_location") or d.get("location") or d.get("full_address") or d.get("job_region")),
-        salary=_s(d.get("salary_range_value") or d.get("salary_range") or d.get("salary")),
-        work_type=_s(d.get("job_type") or d.get("job_type_value")),
-        posted_at=_s(d.get("refreshed_at") or d.get("published_at") or d.get("created_at")),
-        posted_precision="exact", description=desc, address=_s(d.get("full_address")),
-    ), level
+def records(html: str) -> list[dict]:
+    """Every list record the page embeds (an object carrying job_id and job_url), from the flight."""
+    s = _flight(html)
+    dec = json.JSONDecoder()
+    out: dict[str, dict] = {}
+    for m in re.finditer(r'"job_id"\s*:', s):
+        for start in range(m.start(), max(0, m.start() - 6000), -1):
+            if s[start] != "{":
+                continue
+            try:
+                o, _ = dec.raw_decode(s, start)
+            except ValueError:
+                continue
+            if isinstance(o, dict) and o.get("job_id") and o.get("job_url"):
+                out.setdefault(str(o["job_id"]), o)
+                break
+    return list(out.values())
 
 
-def _from_ld(d: dict):
-    if d.get("@type") != "JobPosting":
-        return None
-    url = _s(d.get("url"))
-    ident = d.get("identifier")
-    jid = _s(ident.get("value") if isinstance(ident, dict) else ident) or url.rstrip("/").rsplit("-", 1)[-1]
-    title = _s(d.get("title"))
-    if not (title and url and jid):
-        return None
-    loc = d.get("jobLocation") or {}
-    loc = loc[0] if isinstance(loc, list) and loc else loc
-    addr = (loc.get("address") if isinstance(loc, dict) else {}) or {}
-    place = ", ".join(_s(addr.get(k)) for k in ("addressLocality", "addressRegion") if _s(addr.get(k)))
-    sal = d.get("baseSalary") or {}
-    sv = sal.get("value") if isinstance(sal, dict) else {}
-    salary = (f"{sal.get('currency', '')} {sv.get('minValue', '')}-{sv.get('maxValue', '')}".strip()
-              if isinstance(sv, dict) and sv.get("minValue") else "")
-    exp = d.get("experienceRequirements")
-    level = _s(exp.get("monthsOfExperience") if isinstance(exp, dict) else exp)
-    if level.isdigit():
-        level = "<1 Yr Exp" if int(level) < 12 else f"{int(level) // 12} Yrs Exp"
-    return Job(
-        platform="Bossjob", platform_id=jid, title=title,
-        company=_s((d.get("hiringOrganization") or {}).get("name") if isinstance(d.get("hiringOrganization"), dict) else ""),
-        url=url, location=place, address=_s(addr.get("streetAddress")), salary=salary,
-        work_type=_s(d.get("employmentType")), posted_at=_s(d.get("datePosted")),
-        posted_precision="date", description=html_to_text(_s(d.get("description"))),
-    ), level
-
-
-def parse_list(html: str) -> list[tuple[Job, str]]:
-    """(job, experience level) for every job the page embeds. Empty = blocked / nothing."""
-    found: dict[str, tuple[Job, str]] = {}
-    for root in next_data(html):
-        for d in walk(root):
-            r = _from_next(d)
-            if r and r[0].platform_id not in found:
-                found[r[0].platform_id] = r
-    for d in json_ld(html):
-        r = _from_ld(d)
-        if r and r[0].platform_id not in found:
-            found[r[0].platform_id] = r
-    return list(found.values())
+def to_job(d: dict) -> tuple[Job, str]:
+    """(job, experience level) for one flight record."""
+    jid = str(d["job_id"])
+    loc = str(d.get("location") or "")
+    arrangement = ""
+    m = _ARRANGEMENT.match(loc)
+    if m:
+        arrangement = re.sub(r"onsite", "On-site", m.group(1), flags=re.I)
+        loc = loc[m.end():]
+    tags = d.get("job_tags") or []
+    level = _tag_experience(tags)
+    work = next((t for t in tags if isinstance(t, str)
+                 and re.search(r"full|part|contract|intern|temp", t, re.I)), "")
+    sal = str((d.get("salary_info") or {}).get("text") or "")
+    if sal.strip().lower() in ("negotiable", ""):
+        sal = ""
+    url = str(d.get("job_url") or "")
+    job = Job(
+        platform="Bossjob", platform_id=jid, title=str(d.get("job_title") or "").strip(),
+        company=str((d.get("company") or {}).get("company_name") or "").strip(),
+        url=(BASE + url) if url.startswith("/") else url,
+        location=loc.strip().title(), posted_precision="date", salary=sal,
+        work_type=", ".join(p for p in (work, arrangement) if p),
+        description=html_to_text(str(d.get("description_html") or "")),
+    )
+    return job, level
 
 
 def apply_experience(j: Job, level: str) -> Job:
@@ -144,47 +136,30 @@ def apply_experience(j: Job, level: str) -> Job:
 
 def fetch(c, url: str) -> str:
     try:
-        return c.get(url).text
+        r = c.get(url)
+        return r.text if r.status_code == 200 else ""
     except Exception:
         return ""
 
 
 def collect(mode: str = "quick", known: dict | None = None, log=print) -> list[Job]:
-    known = known or {}
     c = client(**BROWSER_HEADERS)
     t0 = monotonic()
-    left = lambda: WALL_S - (monotonic() - t0)  # noqa: E731
     found: dict[str, tuple[Job, str]] = {}
     tried = empty = 0
     for i, kw in enumerate(config.BOSSJOB_KEYWORDS):
         pause = 0 if i == 0 else random.uniform(*PAUSE)
-        if left() < pause + 5:
+        if WALL_S - (monotonic() - t0) < pause + 5:
             break
         sleep(pause)
         tried += 1
-        rows = parse_list(fetch(c, SEARCH.format(kw=quote(kw))))
-        if not rows:
+        recs = records(fetch(c, SEARCH.format(kw=quote(kw))))
+        if not recs:
             empty += 1
-            log(f"  Bossjob: BLOCKED or empty for '{kw}'")
-        for j, level in rows:
-            found.setdefault(j.platform_id, (j, level))
+        for d in recs:
+            found.setdefault(str(d["job_id"]), to_job(d))
     if tried and empty == tried:
-        raise Blocked(f"Bossjob: no job data on any of {tried} search pages")
-
+        raise Blocked(f"Bossjob: no flight records on any of {tried} search pages")
     jobs = [apply_experience(j, lv) for j, lv in found.values() if match_roles(j.title)]
-    need = [j for j in jobs
-            if j.platform_id not in known and not prefilter_reason(j) and len(j.description) < SHORT_DESC]
-    log(f"  Bossjob: {len(found)} postings, {len(jobs)} match her roles; {len(need)} new need a description")
-    for j in need[:MAX_DETAILS]:
-        pause = random.uniform(*PAUSE)
-        if left() < pause + 5:
-            break
-        sleep(pause)
-        detail = parse_list(fetch(c, j.url))
-        match = next((r for r in detail if r[0].platform_id == j.platform_id),
-                     detail[0] if len(detail) == 1 else None)
-        if match and len(match[0].description) > len(j.description):
-            level = found[j.platform_id][1] or match[1]
-            j.description = match[0].description
-            apply_experience(j, level)
+    log(f"  Bossjob: {len(found)} postings on {tried - empty}/{tried} pages, {len(jobs)} match her roles")
     return jobs
