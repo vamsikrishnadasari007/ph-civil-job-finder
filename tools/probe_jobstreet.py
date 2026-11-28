@@ -87,13 +87,17 @@ def run_diag() -> None:
         resp = page.goto(BASE, wait_until="domcontentloaded", timeout=45_000)
         page.wait_for_timeout(8000)
         body, hdr = page.content(), (resp.headers if resp else {})
-        codes = re.findall(r"[Ee]rror\s*(\d{3,4})\b", body) or re.findall(r"cf-error-code[^0-9]*(\d{3,4})", body)
+        try:
+            text = re.sub(r"\s+", " ", page.inner_text("body")).strip()
+        except Exception:
+            text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        codes = re.findall(r"[Ee]rror\s*(\d{3,4})\b", text) or re.findall(r"\b(10[0-9]{2})\b", text)
         print("probe: diag ONE request, homepage only, real Chrome headful, no warm-up, no slug")
         print(f"probe: status={resp.status if resp else None}  title={title_of(body)!r}")
         for h in ("cf-ray", "cf-mitigated", "server", "retry-after"):
             print(f"probe: header {h}={hdr.get(h)}")
-        print(f"probe: cloudflare error code = {codes[0] if codes else '(none in body)'}")
-        print(f"probe: body[:400] = {re.sub(r'\\s+', ' ', body)[:400]}")
+        print(f"probe: cloudflare error code = {codes[0] if codes else '(none in text)'}")
+        print(f"probe: visible text[:600] = {text[:600]}")
         browser.close()
 
 
