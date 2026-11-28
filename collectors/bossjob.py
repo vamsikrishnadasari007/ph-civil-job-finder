@@ -20,7 +20,7 @@ import time
 from urllib.parse import quote
 
 import config
-from collectors.http import Blocked, client
+from collectors.http import Blocked, browser_client as client
 from collectors.islands import BROWSER_HEADERS
 from pipeline.filters import match_roles
 from pipeline.model import Job, html_to_text

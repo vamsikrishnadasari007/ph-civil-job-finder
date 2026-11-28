@@ -58,3 +58,24 @@ def _req(c, method, url, tries, pause, **kw):
         r.raise_for_status()
         return r
     raise last
+
+
+CHROME_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+    "Accept-Language": "en-PH,en;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": "?1",
+    "Upgrade-Insecure-Requests": "1",
+}
+
+
+def browser_client(**headers):
+    """curl_cffi session presenting Chrome's TLS handshake. For sites that challenge httpx."""
+    import curl_cffi.requests
+    s = curl_cffi.requests.Session(impersonate="chrome")
+    s.headers.update(CHROME_HEADERS)
+    s.headers.update(headers)
+    return s
