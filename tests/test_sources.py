@@ -83,7 +83,9 @@ def test_missing_island_or_empty_jobs_is_blocked(no_wait, monkeypatch, page):
 
 def test_all_blocked_run_exits_zero(no_wait, monkeypatch, capsys):
     import run_scrape
-    monkeypatch.setattr(jobstreet, "fetch", FakeSite(fx("jobstreet_blocked.html")))
+    from collectors import jobstreet_browser as jsb
+    monkeypatch.setattr(jsb, "fetch", FakeSite(fx("jobstreet_blocked.html")))
+    monkeypatch.setattr(jsb, "sleep", lambda s: None)
     monkeypatch.setattr(sys, "argv", ["run_scrape.py", "--dry-run", "--only", "jobstreet"])
     run_scrape.main()                                          # must not raise SystemExit(1)
     out = capsys.readouterr().out

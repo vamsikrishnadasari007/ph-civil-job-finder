@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
 from collectors import alerts, bossjob, companies, indeed, jobslin, jobstreet, kalibrr, linkedin, philjobnet, talent, workable  # noqa: E402
+from collectors import jobstreet_browser as jobstreet  # noqa: E402
 from collectors.http import Blocked, RateLimited  # noqa: E402
 from pipeline import extract  # noqa: E402
 from pipeline.dedupe import dedupe_key  # noqa: E402

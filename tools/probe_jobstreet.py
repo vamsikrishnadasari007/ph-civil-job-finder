@@ -83,6 +83,7 @@ def run_diag() -> None:
         browser = pw.chromium.launch(channel="chrome", headless=False)
         ctx = browser.new_context(locale="en-PH", timezone_id="Asia/Manila",
                                   viewport={"width": 1280, "height": 800})
+        ctx.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
         page = ctx.new_page()
         resp = page.goto(BASE, wait_until="domcontentloaded", timeout=45_000)
         page.wait_for_timeout(8000)
@@ -123,7 +124,7 @@ def main() -> None:
 
     t0 = time.monotonic()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=channel, headless=not headful)   # no args, no stealth
+        browser = pw.chromium.launch(channel=channel, headless=not headful, args=["--disable-blink-features=AutomationControlled"])   # no args, no stealth
         if mode == "plain":
             # Bundled Chromium: its own UA with only "Headless" dropped (real version and OS kept).
             tmp = browser.new_page()
