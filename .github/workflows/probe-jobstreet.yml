@@ -1,0 +1,30 @@
+name: Probe JobStreet
+
+# Manual only. Runs tools/probe_jobstreet.py from a GitHub runner, the same datacenter IP the
+# scheduled scraper uses, so the result reflects the real deployment (a home IP would not).
+# Two requests to JobStreet. Changes nothing: no database writes, no collector changes.
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: role slug to probe (/{slug}-jobs)
+        default: site-engineer
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt playwright
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-v1
+      - run: python -m playwright install --with-deps chromium
+      - name: Probe
+        run: python tools/probe_jobstreet.py "${{ inputs.slug }}"
