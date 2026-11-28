@@ -7,3 +7,6 @@ __pycache__/
 !.env.example
 site/data/
 *.local.sql
+
+# JobStreet browser profile (local only, rebuilt per machine)
+.cache/
