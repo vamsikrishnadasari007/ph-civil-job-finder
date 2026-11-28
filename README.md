@@ -48,9 +48,9 @@ so a block never makes them retry sooner, and `--force` / "Search now" cannot by
    `site:ph.jobstreet.com "site engineer"`, `site:ph.jobstreet.com "cost estimator"`,
    `site:ph.jobstreet.com "quantity surveyor"`, `site:ph.jobstreet.com "office engineer"`,
    `site:ph.jobstreet.com "project engineer"`, `site:ph.jobstreet.com "civil engineer"`.
-4. **Gmail filter:** Settings → Filters → Create filter →
-   From: `jobstreet.com OR googlealerts-noreply@google.com` → *Skip the Inbox*, *Apply the label* `JobAlerts`.
-   Also create the label `JobAlerts/processed` (the scraper moves handled mails there; it never deletes).
+4. **No filter needed** when the Gmail is used only for alerts: the scraper reads the Inbox and moves each
+   handled mail to `JobAlerts/processed` (created automatically; nothing is deleted). For a shared mailbox, set
+   `ALERTS_FOLDER` to a label and filter alert mails into it instead.
 5. GitHub repo secrets: `ALERTS_IMAP_USER` (the Gmail address) and `ALERTS_IMAP_PASSWORD` (the app password).
    Locally, put the same two lines in `.env.local`.
 

@@ -186,7 +186,7 @@ PHILJOBNET_KEYWORDS = ["civil engineer", "site engineer", "estimator", "quantity
 # Credentials come from env: ALERTS_IMAP_USER, ALERTS_IMAP_PASSWORD (Gmail: an app password).
 # --------------------------------------------------------------------------------------
 ALERTS_IMAP_HOST = "imap.gmail.com"
-ALERTS_FOLDER = "JobAlerts"                 # Gmail label the filter puts alert mails under
-ALERTS_PROCESSED_FOLDER = "JobAlerts/processed"
+ALERTS_FOLDER = "INBOX"                     # dedicated Gmail: read the whole inbox, no filter needed
+ALERTS_PROCESSED_FOLDER = "JobAlerts/processed"   # handled mails are moved here, never deleted
 # Alerts are set up for her areas on JobStreet itself; used when an alert gives no location.
 ALERTS_DEFAULT_LOCATION = "Metro Manila"
