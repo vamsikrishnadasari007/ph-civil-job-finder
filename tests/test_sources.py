@@ -264,3 +264,48 @@ def test_workable_fields_and_filters(monkeypatch):
     monkeypatch.setattr(workable, "client", lambda **h: Bad())
     with pytest.raises(Blocked):
         workable.collect(log=lambda m: None)
+
+
+# ------------------------------------------------------------------ Company sites (Oracle Recruiting)
+from collectors import companies  # noqa: E402
+
+
+def test_company_sites_oracle(monkeypatch):
+    import datetime as dt
+    reqs = [
+        {"Id": "101", "Title": "Civil Engineer", "PrimaryLocation": "Pasig City, National Capital Region (NCR), Philippines",
+         "PrimaryLocationCountry": "PH", "PostedDate": "2026-11-26", "ShortDescriptionStr": "Fresh graduates welcome.",
+         "JobSchedule": "Full time"},
+        {"Id": "102", "Title": "Civil Engineer", "PrimaryLocation": "Perth, Australia",
+         "PrimaryLocationCountry": "AU", "PostedDate": "2026-11-26"},
+        {"Id": "103", "Title": "Civil Engineer", "PrimaryLocation": "Makati, Philippines",
+         "PrimaryLocationCountry": "PH", "PostedDate": "2026-09-01"},
+        {"Id": "104", "Title": "Tax Accountant", "PrimaryLocation": "Pasig City, Philippines",
+         "PrimaryLocationCountry": "PH", "PostedDate": "2026-11-26"},
+    ]
+    urls = []
+
+    class C:
+        def get(self, url):
+            urls.append(url)
+            return type("R", (), {"status_code": 200, "json": lambda s: {"items": [{"requisitionList": reqs}]}})()
+
+    monkeypatch.setattr(companies, "ORACLE_SITES", [("WSP", "emit.example.com", "CX_2")])
+    monkeypatch.setattr(companies, "sleep", lambda s: None)
+    monkeypatch.setattr(companies, "client", lambda **h: C())
+    monkeypatch.setattr(companies, "datetime", type("D", (dt.datetime,), {
+        "now": classmethod(lambda cls, tz=None: dt.datetime(2026, 11, 28, tzinfo=dt.timezone.utc))}))
+    jobs = companies.collect(log=lambda m: None)
+    assert [j.platform_id for j in jobs] == ["wsp-101"]          # not abroad, not stale, in her roles
+    j = jobs[0]
+    assert (j.platform, j.company, j.location) == ("Company sites", "WSP", "Pasig City, Metro Manila")
+    assert j.url == "https://emit.example.com/hcmUI/CandidateExperience/en/sites/CX_2/job/101"
+    assert "location=Philippines" in urls[0] and len(urls) == 1   # short page: no second request
+
+    class Bad:
+        def get(self, url):
+            return type("R", (), {"status_code": 403, "json": lambda s: {}})()
+
+    monkeypatch.setattr(companies, "client", lambda **h: Bad())
+    with pytest.raises(Blocked):
+        companies.collect(log=lambda m: None)
