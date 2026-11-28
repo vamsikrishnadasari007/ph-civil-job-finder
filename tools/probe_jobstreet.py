@@ -45,9 +45,15 @@ def title_of(html: str) -> str:
     return " ".join(html[i + 7:j].split())[:80] if 0 <= i < j else ""
 
 
+# Honest modes present the browser truthfully. Refused modes forge a signal to defeat detection.
+HONEST = ("plain", "chrome", "a", "headful")
 REFUSED = {
-    "b": "mode B fakes navigator.webdriver and navigator.plugins to defeat automation detection",
-    "c": "mode C is B headful; same faked signals",
+    "nw": "overrides navigator.webdriver, the W3C automation-disclosure flag, to hide automation",
+    "headful-nw": "overrides navigator.webdriver, the W3C automation-disclosure flag",
+    "plugins": "forges navigator.plugins prototypes to impersonate a desktop browser",
+    "headful-nw-plugins": "overrides navigator.webdriver AND forges navigator.plugins",
+    "b": "overrides navigator.webdriver and forges navigator.plugins",
+    "c": "mode B headful; same forged signals",
 }
 
 
@@ -67,12 +73,13 @@ def parse_args() -> tuple[str, str]:
 def main() -> None:
     slug, mode = parse_args()
     if mode in REFUSED:
-        print(f"probe: {mode.upper()} not implemented - {REFUSED[mode]}. This tool stays honest.")
+        print(f"probe: mode {mode!r} not implemented - it {REFUSED[mode]}. This tool stays honest.")
         return
-    if mode not in ("plain", "chrome", "a"):
-        print(f"probe: unknown mode {mode!r} (use: plain | chrome)")
+    if mode not in HONEST:
+        print(f"probe: unknown mode {mode!r} (honest modes: plain | chrome | headful)")
         return
-    channel = "chrome" if mode in ("chrome", "a") else None
+    channel = None if mode == "plain" else "chrome"
+    headful = mode == "headful"
     url = f"{BASE}/{slug}-jobs"
     try:
         from playwright.sync_api import sync_playwright
@@ -82,17 +89,17 @@ def main() -> None:
 
     t0 = time.monotonic()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch(channel=channel)        # no args, no stealth
-        if channel:
-            # Real Chrome: present it exactly as it is, no UA edit.
-            ctx = browser.new_context(locale="en-PH", timezone_id="Asia/Manila",
-                                      viewport={"width": 1280, "height": 800})
-        else:
+        browser = pw.chromium.launch(channel=channel, headless=not headful)   # no args, no stealth
+        if mode == "plain":
             # Bundled Chromium: its own UA with only "Headless" dropped (real version and OS kept).
             tmp = browser.new_page()
             ua = tmp.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
             tmp.close()
             ctx = browser.new_context(user_agent=ua, locale="en-PH", timezone_id="Asia/Manila",
+                                      viewport={"width": 1280, "height": 800})
+        else:
+            # Real Chrome (headless or headful): present it exactly as it is, nothing edited.
+            ctx = browser.new_context(locale="en-PH", timezone_id="Asia/Manila",
                                       viewport={"width": 1280, "height": 800})
         page = ctx.new_page()
 
@@ -108,7 +115,8 @@ def main() -> None:
                 html = page.content()
             return status, html, time.monotonic() - t
 
-        print(f"probe: mode={mode} {'real Chrome' if channel else 'bundled Chromium'} {browser.version}")
+        kind = ("real Chrome, headful" if headful else "real Chrome, headless") if channel else "bundled Chromium"
+        print(f"probe: mode={mode} {kind} {browser.version}")
         print(f"probe: user-agent {page.evaluate('navigator.userAgent')}")
         print(f"probe: navigator.webdriver={page.evaluate('navigator.webdriver')} (not overridden)")
         hs, hhtml, ht = visit(BASE)

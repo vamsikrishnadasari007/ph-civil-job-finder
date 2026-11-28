@@ -10,8 +10,8 @@ on:
         description: role slug to probe (/{slug}-jobs)
         default: site-engineer
       mode:
-        description: "plain (bundled Chromium) or chrome (real Chrome binary); honest modes only"
-        default: chrome
+        description: "honest modes only: plain | chrome | headful (real Chrome under xvfb)"
+        default: headful
 
 jobs:
   probe:
@@ -30,4 +30,4 @@ jobs:
           key: ms-playwright-${{ runner.os }}-v2
       - run: python -m playwright install --with-deps chromium chrome
       - name: Probe
-        run: python tools/probe_jobstreet.py "${{ inputs.slug }}" --mode "${{ inputs.mode }}"
+        run: xvfb-run -a python tools/probe_jobstreet.py "${{ inputs.slug }}" --mode "${{ inputs.mode }}"
