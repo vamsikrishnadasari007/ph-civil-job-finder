@@ -309,3 +309,45 @@ def test_company_sites_oracle(monkeypatch):
     monkeypatch.setattr(companies, "client", lambda **h: Bad())
     with pytest.raises(Blocked):
         companies.collect(log=lambda m: None)
+
+
+# ------------------------------------------------------------------ Jobslin
+from collectors import jobslin  # noqa: E402
+
+
+def test_jobslin_cards():
+    jobs = {j.platform_id: j for j in jobslin.parse_list(fx("jobslin_list.html"))}
+    assert set(jobs) == {"552132", "552133", "552134"}
+    j = jobs["552132"]
+    assert (j.platform, j.title, j.company) == ("Jobslin", "Site Engineer", "Dempsey Inc.")
+    assert j.url == "https://ph.jobslin.com/job/552132/site-engineer-in-national-capital-region"
+    assert j.location == "EDSA, Quezon City, Metro Manila" and j.posted_at == "2026-11-26"
+    assert j.work_type == "Full Time" and j.description.startswith("Fresh graduates welcome")
+
+
+def test_jobslin_collect(monkeypatch):
+    import datetime as dt
+    page = fx("jobslin_list.html")
+    ld = ('<script type="application/ld+json">{"@type":"JobPosting","title":"Site Engineer",'
+          '"description":"<p>Fresh graduates welcome. Full duties for the Quezon City project.</p>"}</script>')
+    calls = []
+
+    def fake(c, url):
+        calls.append(url)
+        return ld if "/job/" in url else page
+
+    monkeypatch.setattr(jobslin, "fetch", fake)
+    monkeypatch.setattr(jobslin, "sleep", lambda s: None)
+    monkeypatch.setattr(jobslin, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(jobslin, "datetime", type("D", (dt.datetime,), {
+        "now": classmethod(lambda cls, tz=None: dt.datetime(2026, 11, 28, tzinfo=dt.timezone.utc))}))
+    jobs = jobslin.collect(log=lambda m: None)
+    assert [j.platform_id for j in jobs] == ["552132"]            # old one and SRE dropped
+    assert "Quezon City project" in jobs[0].description           # full text from the job page
+    assert [u for u in calls if "/job/" in u] == [jobs[0].url]
+    calls.clear()
+    jobslin.collect(known={"552132": {}}, log=lambda m: None)
+    assert not [u for u in calls if "/job/" in u]                 # stored job: page not reopened
+    monkeypatch.setattr(jobslin, "fetch", lambda c, url: "<html>Just a moment...</html>")
+    with pytest.raises(Blocked):
+        jobslin.collect(log=lambda m: None)

@@ -33,6 +33,7 @@ scheduler ─┬─ every 30 min: run_scrape.py --mode quick   (JobStreet+Kalibr
 | LinkedIn | public guest pages | 3 h | |
 | PhilJobNet | keyword search | daily | Azure IP restriction: usually 403 from GitHub (logged as blocked) |
 | Talent.com | `/jobs?k=&l=&date=7` page 1, Next.js flight payload (no detail pages) | 2 h | aggregator of company career sites; Metro Manila in quick runs, all areas nightly |
+| Jobslin | `/job-offers/{role}` cards (no JSON on list pages); JobPosting JSON on ≤10 new job pages | 2 h | robots.txt only disallows `/auth/google/` |
 | Workable | jobs.workable.com public JSON (`/api/v1/jobs`), country Philippines | 3 h | robots.txt disallows `/search?…` only; mostly outsourcing firms |
 | Company sites | Oracle Recruiting JSON of GHD and WSP (Manila offices), filtered to the Philippines | 6 h | add a company with one line in `collectors/companies.py` |
 | Alerts | IMAP: JobStreet alert mails + Google Alerts | 30 min | skipped until the mailbox secrets are set |
