@@ -1,0 +1,49 @@
+name: Probe JobStreet via WARP
+on: workflow_dispatch:
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install curl_cffi
+      - name: WARP
+        run: |
+          curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y cloudflare-warp
+          warp-cli --accept-tos registration new || warp-cli registration new
+          warp-cli --accept-tos connect || warp-cli connect
+          sleep 8
+          curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E "^(ip|warp)="
+      - name: curl_cffi
+        run: |
+          python - <<'PY'
+          import curl_cffi.requests as r
+          x = r.get("https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila", impersonate="chrome", timeout=40)
+          print("status", x.status_code, "cf-mitigated", x.headers.get("cf-mitigated"),
+                "island", "SEEK_REDUX_DATA" in x.text, "bytes", len(x.text))
+          PY
+      - name: chromium
+        run: |
+          sudo apt-get install -y xvfb
+          wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+          sudo apt-get install -y /tmp/chrome.deb
+          pip install playwright
+          xvfb-run -a python - <<'PY'
+          import time
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b = p.chromium.launch(channel="chrome", headless=False,
+                                    args=["--disable-blink-features=AutomationControlled"])
+              c = b.new_context(locale="en-PH", timezone_id="Asia/Manila", viewport={"width":1366,"height":850})
+              c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
+              pg = c.new_page()
+              pg.goto("https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila", wait_until="domcontentloaded", timeout=60000)
+              t = time.time()
+              while time.time() - t < 45 and "Just a moment" in pg.title(): time.sleep(2)
+              h = pg.content()
+              print("title:", pg.title()[:80], "island:", "SEEK_REDUX_DATA" in h, "bytes:", len(h))
+              b.close()
+          PY
