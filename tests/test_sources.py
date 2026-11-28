@@ -385,6 +385,7 @@ def test_bossjob_collect_filters_and_blocks(monkeypatch):
     monkeypatch.setattr(bossjob, "fetch", lambda c, url: page)
     monkeypatch.setattr(config, "BOSSJOB_KEYWORDS", ["civil engineer"])
     jobs = bossjob.collect(log=lambda m: None)
+    assert all(j.posted_at for j in jobs)  # undated list rows get first-seen, else the site drops them
     ids = sorted(j.platform_id for j in jobs)
     assert ids == ["523783", "617328"]                 # Field Service Engineer dropped by role match
     assert "Bossjob experience level: <1 Yr Exp" in next(j for j in jobs if j.platform_id == "617328").description

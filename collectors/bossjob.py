@@ -17,6 +17,7 @@ import json
 import random
 import re
 import time
+from datetime import datetime, timezone
 from urllib.parse import quote
 
 import config
@@ -161,5 +162,11 @@ def collect(mode: str = "quick", known: dict | None = None, log=print) -> list[J
     if tried and empty == tried:
         raise Blocked(f"Bossjob: no flight records on any of {tried} search pages")
     jobs = [apply_experience(j, lv) for j, lv in found.values() if match_roles(j.title)]
+    # The list page carries no posting date, and the site only shows the last 15 days, so an
+    # undated job never appears. Use the day we first saw it (kept stable across runs).
+    now = datetime.now(timezone.utc).isoformat()
+    for j in jobs:
+        if not j.posted_at:
+            j.posted_at = (known or {}).get(j.platform_id, {}).get("first_seen") or now
     log(f"  Bossjob: {len(found)} postings on {tried - empty}/{tried} pages, {len(jobs)} match her roles")
     return jobs
