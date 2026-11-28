@@ -113,14 +113,18 @@ def detail_description(html: str, jid: str) -> str:
 AREAS = ["Metro Manila", "Cavite", "Laguna", "Rizal", "Bulacan", "Pampanga", "Batangas"]
 
 
-def area() -> str:
-    """One target area per run, rotated hourly, so a sweep stays in-area without extra requests."""
-    return AREAS[int(time.time() // 3600) % len(AREAS)]
+def areas() -> list[str]:
+    """Two areas per run, advancing each hour, so all seven are covered in four runs."""
+    i = int(time.time() // 3600) % len(AREAS)
+    return [AREAS[i], AREAS[(i + 3) % len(AREAS)]]
 
 
 def list_urls() -> list[str]:
-    a = area().replace(" ", "-")
-    return [f"{BASE}/{s}-jobs/in-{a}" for s in SLUGS[:MAX_SLUGS]]
+    out = []
+    for a in areas():
+        slug = a.replace(" ", "-")
+        out += [f"{BASE}/{s}-jobs/in-{slug}" for s in SLUGS[:MAX_SLUGS]]
+    return out
 
 
 def national_urls() -> list[str]:
@@ -251,8 +255,9 @@ def run(visit, known=None, log=print) -> list[Job]:
         raise Blocked(f"JobStreet: no island on any of {tried} pages")
 
     jobs = [j for j in found.values() if match_roles(j.title)]
-    need = [j for j in jobs if j.platform_id not in known
-            and not prefilter_reason(j) and len(j.description) < SHORT_DESC]
+    need = [j for j in jobs if not prefilter_reason(j) and len(j.description) < SHORT_DESC
+            and (j.platform_id not in known
+                 or known[j.platform_id].get("has_description") is False)]
     log(f"  JobStreet: {len(found)} postings, {len(jobs)} match her roles, {len(need)} need a description")
 
     for j in need[:MAX_DETAILS]:
