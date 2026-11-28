@@ -2,7 +2,7 @@
 
 Entry-level civil engineering jobs in Metro Manila and nearby: Site Engineer, Cost Estimator, Assistant QS,
 Office Engineer, Project Engineer, Cost Control Engineer. Collected from JobStreet, Bossjob, Indeed, LinkedIn,
-Kalibrr, PhilJobNet and job-alert e-mails, and stored in Supabase. A phone-friendly site on Vercel shows them with filters, Saved/Applied marks and an
+Kalibrr and job-alert e-mails, and stored in Supabase. A phone-friendly site on Vercel shows them with filters, Saved/Applied marks and an
 Excel download.
 
 ## Filters applied automatically
@@ -31,7 +31,7 @@ scheduler ─┬─ every 30 min: run_scrape.py --mode quick   (JobStreet+Kalibr
 | Kalibrr | public job-board JSON | 30 min | |
 | Indeed | python-jobspy | 1 h | |
 | LinkedIn | public guest pages | 3 h | |
-| PhilJobNet | keyword search | daily | Azure IP restriction: usually 403 from GitHub (logged as blocked) |
+| PhilJobNet | off | – | Azure IP restriction: 403 from GitHub and the home PC (even robots.txt); never returned a page. Linked on the site instead |
 | Talent.com | `/jobs?k=&l=&date=7` page 1, Next.js flight payload (no detail pages) | 2 h | aggregator of company career sites; Metro Manila in quick runs, all areas nightly |
 | Jobslin | `/job-offers/{role}` cards (no JSON on list pages); JobPosting JSON on ≤10 new job pages | 2 h | robots.txt only disallows `/auth/google/` |
 | Workable | jobs.workable.com public JSON (`/api/v1/jobs`), country Philippines | 3 h | robots.txt disallows `/search?…` only; mostly outsourcing firms |
