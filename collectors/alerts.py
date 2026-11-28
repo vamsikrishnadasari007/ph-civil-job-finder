@@ -135,7 +135,8 @@ class Mailbox:
         self.src = os.environ.get("ALERTS_FOLDER") or config.ALERTS_FOLDER
         self.dst = os.environ.get("ALERTS_PROCESSED_FOLDER") or config.ALERTS_PROCESSED_FOLDER
         self.can_move = b"MOVE" in b" ".join(c if isinstance(c, bytes) else c.encode() for c in self.im.capabilities)
-        self.im.create(_q(self.dst))                       # harmless if it exists
+        self.im.create(_q(self.src))                       # harmless if it exists; an empty
+        self.im.create(_q(self.dst))                       # label just means "no mails yet"
         typ, _ = self.im.select(_q(self.src))
         if typ != "OK":
             raise RuntimeError(f"IMAP folder '{self.src}' not found")
