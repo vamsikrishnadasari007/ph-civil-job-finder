@@ -32,6 +32,7 @@ scheduler ─┬─ every 30 min: run_scrape.py --mode quick   (JobStreet+Kalibr
 | Indeed | python-jobspy | 1 h | |
 | LinkedIn | public guest pages | 3 h | |
 | PhilJobNet | keyword search | daily | Azure IP restriction: usually 403 from GitHub (logged as blocked) |
+| Talent.com | `/jobs?k=&l=&date=7` page 1, Next.js flight payload (no detail pages) | 2 h | aggregator of company career sites; Metro Manila in quick runs, all areas nightly |
 | Alerts | IMAP: JobStreet alert mails + Google Alerts | 30 min | skipped until the mailbox secrets are set |
 
 A blocked site (403, Cloudflare challenge, page without its data) is logged in `scrape_runs` and shown on the

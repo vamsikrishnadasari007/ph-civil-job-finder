@@ -190,3 +190,39 @@ def test_alerts_rerun_inserts_nothing():
     assert sorted(j.platform_id for j in first) == ["88000011", "88000012", "88000021", "88000022"]
     assert len(box.processed) == 4 and not box.inbox          # all moved, malformed included
     assert alerts.collect(mailbox=box, log=lambda m: None) == []
+
+
+# ------------------------------------------------------------------ Talent.com
+from collectors import talent  # noqa: E402
+
+
+def test_talent_records_and_fields():
+    recs = talent.records(fx("talent_list.html"))
+    assert [r["id"] for r in recs] == ["700000000000000001", "700000000000000002", "700000000000000003"]
+    a, b = (talent.to_job(r) for r in recs[:2])
+    assert (a.platform, a.title, a.company) == ("Talent.com", "Site Engineer", "Acme Builders Inc.")
+    assert a.url == "https://ph.talent.com/view?id=700000000000000001"
+    assert a.location == "Pasig, Metro Manila" and a.work_type == "Full time"
+    assert a.posted_at == "2026-11-26T05:00:00Z"                 # re-found date wins
+    assert a.salary == "₱25,000 – ₱30,000 per month"
+    assert "Pasig project" in a.description                      # "$2a" text row resolved
+    assert b.description.startswith("Fresh graduates welcome")   # "No description" → preview text
+
+
+def test_talent_collect_filters_and_blocks(monkeypatch):
+    import datetime as dt
+    monkeypatch.setattr(talent, "sleep", lambda s: None)
+    page = fx("talent_list.html")
+
+    class C:
+        def __init__(self, text): self.text = text
+        def get(self, url): return type("R", (), {"text": self.text})()
+
+    monkeypatch.setattr(talent, "client", lambda **h: C(page))
+    monkeypatch.setattr(talent, "datetime", type("D", (dt.datetime,), {
+        "now": classmethod(lambda cls, tz=None: dt.datetime(2026, 11, 28, tzinfo=dt.timezone.utc))}))
+    ids = sorted(j.platform_id for j in talent.collect(log=lambda m: None))
+    assert ids == ["700000000000000001", "700000000000000002"]    # SRE dropped by role match
+    monkeypatch.setattr(talent, "client", lambda **h: C("<html>Just a moment...</html>"))
+    with pytest.raises(Blocked):
+        talent.collect(log=lambda m: None)

@@ -22,7 +22,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
-from collectors import alerts, bossjob, indeed, jobstreet, kalibrr, linkedin, philjobnet  # noqa: E402
+from collectors import alerts, bossjob, indeed, jobstreet, kalibrr, linkedin, philjobnet, talent  # noqa: E402
 from collectors.http import Blocked, RateLimited  # noqa: E402
 from pipeline import extract  # noqa: E402
 from pipeline.dedupe import dedupe_key  # noqa: E402
@@ -30,10 +30,10 @@ from pipeline.filters import classify  # noqa: E402
 from pipeline.model import Job  # noqa: E402
 
 COLLECTORS = {"JobStreet": jobstreet, "Kalibrr": kalibrr, "Indeed": indeed, "LinkedIn": linkedin,
-              "Bossjob": bossjob, "PhilJobNet": philjobnet, "Alerts": alerts}
+              "Bossjob": bossjob, "PhilJobNet": philjobnet, "Talent.com": talent, "Alerts": alerts}
 # Minutes between quick runs per site (GitHub's scheduler fires every 30 min).
 CADENCE_MIN = {"JobStreet": 180, "Kalibrr": 30, "Indeed": 60, "LinkedIn": 180,
-               "Bossjob": 180, "PhilJobNet": 1440, "Alerts": 30}
+               "Bossjob": 180, "PhilJobNet": 1440, "Talent.com": 120, "Alerts": 30}
 # Rationed sites: the cadence counts from the last ATTEMPT (a block does not make them retry
 # sooner), and neither --force, "Search now" nor the nightly full run can bypass it.
 RATIONED = {"JobStreet", "Bossjob", "PhilJobNet"}
