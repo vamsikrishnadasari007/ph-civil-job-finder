@@ -9,6 +9,9 @@ on:
       slug:
         description: role slug to probe (/{slug}-jobs)
         default: site-engineer
+      mode:
+        description: "plain (bundled Chromium) or chrome (real Chrome binary); honest modes only"
+        default: chrome
 
 jobs:
   probe:
@@ -24,7 +27,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-v1
-      - run: python -m playwright install --with-deps chromium
+          key: ms-playwright-${{ runner.os }}-v2
+      - run: python -m playwright install --with-deps chromium chrome
       - name: Probe
-        run: python tools/probe_jobstreet.py "${{ inputs.slug }}"
+        run: python tools/probe_jobstreet.py "${{ inputs.slug }}" --mode "${{ inputs.mode }}"

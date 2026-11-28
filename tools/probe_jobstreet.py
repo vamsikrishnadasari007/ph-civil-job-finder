@@ -1,14 +1,20 @@
-"""Probe: can a plain, honest headless browser read one JobStreet role page?
+"""Probe: can an HONEST browser read one JobStreet role page? No signals are faked.
 
-Step 1 only. A stock Playwright Chromium, launched with no special args, no init scripts, no
-fingerprint changes and no cookie reuse. The one change from the default is the User-Agent: the
-browser's OWN string with only the word "Headless" removed, so its real version and real OS stay.
+Two honest modes only:
+  plain  - the bundled Playwright Chromium, no args/init scripts; its own UA with the word
+           "Headless" removed, so the real version and OS stay.
+  chrome - the actual Google Chrome binary (channel="chrome"), no args, no init scripts, nothing
+           patched. It presents itself exactly as it is and solves the challenge on its own merits.
+
+Neither mode overrides navigator.webdriver, forges navigator.plugins, or reuses a clearance
+cookie: those exist only to defeat automation detection, so this tool does not implement them.
+If an honest browser cannot clear the challenge, that is the finding.
 
 It warms up on the homepage, opens one robots-allowed role page (/{slug}-jobs, no query string),
 and reads window.SEEK_REDUX_DATA with the same parser the collector uses. It never reads the DOM
 cards and never calls /api/jobsearch/ or /graphql. Two requests in total.
 
-Run:  python tools/probe_jobstreet.py [slug]      (default slug: site-engineer)
+Run:  python tools/probe_jobstreet.py [slug] [--mode plain|chrome]   (defaults: site-engineer, plain)
 Exit code is always 0: a block is a result, not a failure.
 """
 from __future__ import annotations
@@ -39,8 +45,34 @@ def title_of(html: str) -> str:
     return " ".join(html[i + 7:j].split())[:80] if 0 <= i < j else ""
 
 
+REFUSED = {
+    "b": "mode B fakes navigator.webdriver and navigator.plugins to defeat automation detection",
+    "c": "mode C is B headful; same faked signals",
+}
+
+
+def parse_args() -> tuple[str, str]:
+    args = sys.argv[1:]
+    slug, mode = "site-engineer", "plain"
+    i = 0
+    while i < len(args):
+        if args[i] == "--mode":
+            mode = args[i + 1].lower() if i + 1 < len(args) else mode
+            i += 2
+        else:
+            slug, i = args[i], i + 1
+    return slug, mode
+
+
 def main() -> None:
-    slug = sys.argv[1] if len(sys.argv) > 1 else "site-engineer"
+    slug, mode = parse_args()
+    if mode in REFUSED:
+        print(f"probe: {mode.upper()} not implemented - {REFUSED[mode]}. This tool stays honest.")
+        return
+    if mode not in ("plain", "chrome", "a"):
+        print(f"probe: unknown mode {mode!r} (use: plain | chrome)")
+        return
+    channel = "chrome" if mode in ("chrome", "a") else None
     url = f"{BASE}/{slug}-jobs"
     try:
         from playwright.sync_api import sync_playwright
@@ -50,13 +82,18 @@ def main() -> None:
 
     t0 = time.monotonic()
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()                       # no args, no stealth
-        # The browser's own UA, with only "Headless" dropped (real version and OS kept).
-        tmp = browser.new_page()
-        ua = tmp.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
-        tmp.close()
-        ctx = browser.new_context(user_agent=ua, locale="en-PH", timezone_id="Asia/Manila",
-                                  viewport={"width": 1280, "height": 800})
+        browser = pw.chromium.launch(channel=channel)        # no args, no stealth
+        if channel:
+            # Real Chrome: present it exactly as it is, no UA edit.
+            ctx = browser.new_context(locale="en-PH", timezone_id="Asia/Manila",
+                                      viewport={"width": 1280, "height": 800})
+        else:
+            # Bundled Chromium: its own UA with only "Headless" dropped (real version and OS kept).
+            tmp = browser.new_page()
+            ua = tmp.evaluate("navigator.userAgent").replace("HeadlessChrome", "Chrome")
+            tmp.close()
+            ctx = browser.new_context(user_agent=ua, locale="en-PH", timezone_id="Asia/Manila",
+                                      viewport={"width": 1280, "height": 800})
         page = ctx.new_page()
 
         def visit(target: str):
@@ -71,8 +108,9 @@ def main() -> None:
                 html = page.content()
             return status, html, time.monotonic() - t
 
-        print(f"probe: plain headless Chromium {browser.version}")
-        print(f"probe: user-agent {ua}")
+        print(f"probe: mode={mode} {'real Chrome' if channel else 'bundled Chromium'} {browser.version}")
+        print(f"probe: user-agent {page.evaluate('navigator.userAgent')}")
+        print(f"probe: navigator.webdriver={page.evaluate('navigator.webdriver')} (not overridden)")
         hs, hhtml, ht = visit(BASE)
         print(f"probe: homepage  status={hs}  title={title_of(hhtml)!r}  {ht:.1f}s")
         page.wait_for_timeout(5000)
