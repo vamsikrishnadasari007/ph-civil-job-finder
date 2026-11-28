@@ -19,6 +19,7 @@ Exit code is always 0: a block is a result, not a failure.
 """
 from __future__ import annotations
 
+import re
 import sys
 import time
 from pathlib import Path
@@ -70,10 +71,39 @@ def parse_args() -> tuple[str, str]:
     return slug, mode
 
 
+def run_diag() -> None:
+    """One honest request, homepage only, so the error body names the Cloudflare code. No warm-up,
+    no slug, no faked signals. Real Chrome headful, the config that returned 'Attention Required'."""
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("probe: playwright is not installed")
+        return
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="chrome", headless=False)
+        ctx = browser.new_context(locale="en-PH", timezone_id="Asia/Manila",
+                                  viewport={"width": 1280, "height": 800})
+        page = ctx.new_page()
+        resp = page.goto(BASE, wait_until="domcontentloaded", timeout=45_000)
+        page.wait_for_timeout(8000)
+        body, hdr = page.content(), (resp.headers if resp else {})
+        codes = re.findall(r"[Ee]rror\s*(\d{3,4})\b", body) or re.findall(r"cf-error-code[^0-9]*(\d{3,4})", body)
+        print("probe: diag ONE request, homepage only, real Chrome headful, no warm-up, no slug")
+        print(f"probe: status={resp.status if resp else None}  title={title_of(body)!r}")
+        for h in ("cf-ray", "cf-mitigated", "server", "retry-after"):
+            print(f"probe: header {h}={hdr.get(h)}")
+        print(f"probe: cloudflare error code = {codes[0] if codes else '(none in body)'}")
+        print(f"probe: body[:400] = {re.sub(r'\\s+', ' ', body)[:400]}")
+        browser.close()
+
+
 def main() -> None:
     slug, mode = parse_args()
     if mode in REFUSED:
         print(f"probe: mode {mode!r} not implemented - it {REFUSED[mode]}. This tool stays honest.")
+        return
+    if mode == "diag":
+        run_diag()
         return
     if mode not in HONEST:
         print(f"probe: unknown mode {mode!r} (honest modes: plain | chrome | headful)")
