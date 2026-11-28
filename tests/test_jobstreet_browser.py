@@ -89,3 +89,60 @@ def test_backlog_is_fetched_when_pages_are_all_described():
              "99900001": {"has_description": False, "first_seen": "2026-11-01T00:00:00Z"}}
     jsb.run(visit, known=known, log=lambda m: None)
     assert sum(1 for c in calls if c.endswith("/job/99900001")) == 1
+
+
+DETAIL_ID = "96163269"
+
+
+def test_detail_description_reads_detail_island():
+    text = jsb.detail_description(fx("jobstreet_detail_island.html"), DETAIL_ID)
+    assert len(text) > jsb.SHORT_DESC
+    assert text.startswith("About SMEC")
+    assert "quay wall" in text
+    assert jsb.detail_description(fx("jobstreet_detail_island.html"), "1") == ""
+
+
+def test_backlog_appends_detail_job_once():
+    calls = []
+
+    def visit(u):
+        calls.append(u)
+        return fx("jobstreet_detail_island.html") if "/job/" in u else fx("jobstreet_island.html")
+
+    known = {"91112223": {"has_description": True}, "91112224": {"has_description": True},
+             DETAIL_ID: {"has_description": False, "first_seen": "2026-11-27T00:00:00Z"}}
+    jobs = jsb.run(visit, known=known, log=lambda m: None)
+    assert sum(1 for c in calls if c.endswith(f"/job/{DETAIL_ID}")) == 1
+    extra = [j for j in jobs if j.platform_id == DETAIL_ID]
+    assert len(extra) == 1
+    j = extra[0]
+    assert (j.title, j.company) == ("Senior Structural Engineer", "SMEC Philippines, Inc.")
+    assert j.url == f"{jsb.BASE}/job/{DETAIL_ID}"
+    assert len(j.description) > jsb.SHORT_DESC
+
+
+def test_detail_page_without_job_is_empty_not_error():
+    for html in (fx("jobstreet_island.html"), "<html>Just a moment...</html>",
+                 '<script>window.SEEK_REDUX_DATA = {"jobdetails":{"result":null}};</script>'):
+        assert jsb.detail_job(html) == {}
+        assert jsb.detail_description(html, DETAIL_ID) == ""
+
+    known = {"91112223": {"has_description": True}, "91112224": {"has_description": True},
+             DETAIL_ID: {"has_description": False}}
+    jobs = jsb.run(lambda u: fx("jobstreet_island.html"), known=known, log=lambda m: None)
+    assert DETAIL_ID not in {j.platform_id for j in jobs}
+
+
+def test_card_without_job_url_links_and_fetches_detail_page():
+    card = ('<script>window.SEEK_REDUX_DATA = {"results":{"results":{"jobs":[{"id":"96163269",'
+            '"title":"Site Engineer","companyName":"SMEC","teaser":"Short."}]}}};</script>')
+    calls = []
+
+    def visit(u):
+        calls.append(u)
+        return fx("jobstreet_detail_island.html") if "/job/" in u else card
+
+    jobs = jsb.run(visit, log=lambda m: None)
+    assert jobs[0].url == f"{jsb.BASE}/job/{DETAIL_ID}"
+    assert calls.count(f"{jsb.BASE}/job/{DETAIL_ID}") == 1
+    assert jobs[0].description.startswith("About SMEC")

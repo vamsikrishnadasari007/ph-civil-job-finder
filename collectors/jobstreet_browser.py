@@ -81,7 +81,8 @@ def to_job(d: dict) -> Job | None:
     company = d.get("companyName") or d.get("advertiser") or d.get("company")
     if isinstance(company, dict):
         company = company.get("description") or company.get("name") or ""
-    url = _s(d.get("jobUrl") or d.get("url"))
+    # Real search cards carry no jobUrl; the detail page is always /job/{id}.
+    url = _s(d.get("jobUrl") or d.get("url")) or f"/job/{jid}"
     if url.startswith("/"):
         url = BASE + url
     return Job(
@@ -103,10 +104,28 @@ def parse_page(html: str) -> list[Job]:
     return list(out.values())
 
 
+def detail_job(html: str) -> dict:
+    """The single job of a /job/{id} page, keyed the way to_job() reads a search card.
+
+    The detail island keeps it at jobdetails.result.job (results.results is null there);
+    the full ad is HTML in `content`, the teaser is `abstract`, the date is listedAt."""
+    res = (island(html).get("jobdetails") or {}).get("result") or {}
+    d = res.get("job") if isinstance(res, dict) else None
+    if not isinstance(d, dict) or not d.get("id"):
+        return {}
+    listed = d.get("listedAt")
+    return {
+        **d,
+        "description": d.get("content") or d.get("content2") or "",
+        "teaser": "",
+        "listingDate": listed.get("dateTimeUtc", "") if isinstance(listed, dict) else "",
+    }
+
+
 def detail_description(html: str, jid: str) -> str:
-    for d in _jobs(island(html)):
-        if _s(d.get("id") or d.get("jobId")) == jid:
-            return html_to_text(_s(d.get("description") or d.get("teaser")))
+    d = detail_job(html)
+    if d and _s(d.get("id")) == _s(jid):
+        return html_to_text(_s(d.get("description")))
     return ""
 
 
@@ -208,13 +227,12 @@ def run(visit, known=None, log=print) -> list[Job]:
             html = visit(f"{BASE}/job/{pid}")
         except Exception:
             continue
-        for d in _jobs(island(html)):
-            if _s(d.get("id") or d.get("jobId")) == _s(pid):
-                extra = to_job(d)
-                if extra and len(extra.description) > SHORT_DESC:
-                    extra.posted_at = extra.posted_at or known.get(pid, {}).get("first_seen", "")
-                    jobs.append(extra)
-                break
+        d = detail_job(html)
+        if d and _s(d.get("id")) == _s(pid):
+            extra = to_job(d)
+            if extra and len(extra.description) > SHORT_DESC:
+                extra.posted_at = extra.posted_at or known.get(pid, {}).get("first_seen", "")
+                jobs.append(extra)
     return jobs
 
 
