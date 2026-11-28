@@ -63,11 +63,14 @@
     const p = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
     return Date.parse(p + "T00:00:00Z");
   };
-  // Date-only postings are stored as midnight UTC of the posting date.
+  // Bossjob's list pages carry no posting date: its date is the day we first saw the ad.
+  const seenOnly = (j) => j.platform === "Bossjob";
+  // Date-only postings: whole Manila calendar days between the two dates. Some are stored as
+  // midnight UTC of the date, others carry a time of day, so both sides go through manilaDay.
   const daysAgo = (j) => {
     const t = ts(j);
     if (isNaN(t)) return Infinity;
-    if (j.posted_precision === "date") return Math.round((manilaDay(Date.now()) - t) / DAY);
+    if (j.posted_precision === "date") return Math.round((manilaDay(Date.now()) - manilaDay(t)) / DAY);
     return (Date.now() - t) / DAY;
   };
   const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"} ago`;
@@ -76,8 +79,9 @@
     const t = ts(j);
     if (isNaN(t)) return "Date unknown";
     if (j.posted_precision === "date") {
-      const d = Math.max(0, Math.round((manilaDay(Date.now()) - t) / DAY));
-      return d === 0 ? "Today" : plural(d, "day");
+      const d = Math.max(0, daysAgo(j));
+      const s = d === 0 ? "Today" : plural(d, "day");
+      return seenOnly(j) ? `First seen ${d === 0 ? "today" : s}` : s;
     }
     const mins = Math.max(0, Math.floor((Date.now() - t) / 60000));
     const approx = j.posted_precision === "hour" ? "about " : "";
@@ -91,7 +95,8 @@
     const t = ts(j);
     if (isNaN(t)) return "";
     if (j.posted_precision === "date") {
-      return new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(t) + " (time not given)";
+      return new Intl.DateTimeFormat("en-PH", { timeZone: TZ, weekday: "short", month: "short", day: "numeric", year: "numeric" }).format(t) +
+        (seenOnly(j) ? " (Bossjob shows no posting date)" : " (time not given)");
     }
     const s = new Intl.DateTimeFormat("en-PH", {
       timeZone: TZ, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
@@ -105,12 +110,20 @@
   };
 
   // ---------- filtering ----------
+  // Saved / Applied are her records: every marked job, any age, even hidden or taken down.
+  const isMarkTab = () => tab === "saved" || tab === "applied";
+  const markedPool = () => {
+    const pool = new Map();
+    for (const j of [...DATA.jobs, ...DATA.hidden, ...DATA.marked]) if (!pool.has(keyOf(j))) pool.set(keyOf(j), j);
+    return [...pool.values()];
+  };
+
   function baseList() {
     if (!DATA) return [];
     if (tab === "hidden") return DATA.hidden;
+    if (tab === "saved") return markedPool().filter((j) => saved.has(keyOf(j)));
+    if (tab === "applied") return markedPool().filter((j) => applied.has(keyOf(j)));
     let l = DATA.jobs;
-    if (tab === "saved") l = l.filter((j) => saved.has(keyOf(j)));
-    if (tab === "applied") l = l.filter((j) => applied.has(keyOf(j)));
     if (tab === "new") l = l.filter(isNew);
     return l;
   }
@@ -118,7 +131,7 @@
   const platformsOf = (j) => [j.platform, ...(j.also_on || []).map((a) => a.platform)];
 
   function passes(j, skip) {
-    if (skip !== "days" && daysAgo(j) > F.days) return false;
+    if (skip !== "days" && !isMarkTab() && daysAgo(j) > F.days) return false;
     if (skip !== "roles" && F.roles.length && !j.roles.some((r) => F.roles.includes(r))) return false;
     if (skip !== "exps" && F.exps.length && !F.exps.includes(j.experience)) return false;
     if (skip !== "areas" && F.areas.length && !F.areas.includes(j.area)) return false;
@@ -162,6 +175,7 @@
   }
 
   function renderFilters() {
+    $("#f-time").closest(".frow").style.display = isMarkTab() ? "none" : "";   // her lists are never cut by date
     const tc = (d) => baseList().filter((j) => passes(j, "days") && daysAgo(j) <= d).length;
     chipGroup($("#f-time"), TIME_WINDOWS.map((w) => ({ label: w.label, value: String(w.days), count: tc(w.days) })),
       (v) => +v === F.days, false, (v) => { F.days = +v; update(); });
@@ -201,9 +215,10 @@
       (j.emails || []).length ? `<div><span>Email:</span> ${j.emails.map((e) => `<a href="mailto:${esc(e)}">${esc(e)}</a>`).join(", ")}</div>` : "",
       (j.phones || []).length ? `<div><span>Phone:</span> ${j.phones.map((p) => `<a href="tel:${esc(p.replace(/[^\d+]/g, ""))}">${esc(p)}</a>`).join(", ")}</div>` : "",
     ].join("");
-    const hiddenWhy = tab === "hidden" ? `<span class="badge why">${esc(j.hidden_reason)}</span>` : "";
+    const hiddenWhy = (tab === "hidden" || isMarkTab()) && j.hidden_reason ? `<span class="badge why">${esc(j.hidden_reason)}</span>` : "";
+    const gone = j.is_active === false ? '<span class="badge why">Ad taken down</span>' : "";
     return `<article class="card${applied.has(k) ? " applied" : ""}" data-k="${esc(k)}">
-      <div class="top"><h3>${esc(j.title)}</h3>${isNew(j) && tab !== "hidden" ? '<span class="badge new">NEW</span>' : ""}${hiddenWhy}</div>
+      <div class="top"><h3>${esc(j.title)}</h3>${isNew(j) && tab !== "hidden" ? '<span class="badge new">NEW</span>' : ""}${hiddenWhy}${gone}</div>
       <p class="co">${esc(j.company || "Company not shown")}</p>
       <p class="loc">📍 ${esc(j.location || j.area || "Location not shown")}</p>
       <p class="when"><b>${esc(relative(j))}</b> · ${esc(exact(j))}</p>
@@ -229,8 +244,9 @@
     const all = DATA.jobs.filter((j) => daysAgo(j) <= 14);   // same 2-week window as the list
     $("#n-all").textContent = all.length;
     $("#n-new").textContent = all.filter(isNew).length;
-    $("#n-saved").textContent = all.filter((j) => saved.has(keyOf(j))).length;
-    $("#n-applied").textContent = all.filter((j) => applied.has(keyOf(j))).length;
+    const pool = markedPool();
+    $("#n-saved").textContent = pool.filter((j) => saved.has(keyOf(j))).length;
+    $("#n-applied").textContent = pool.filter((j) => applied.has(keyOf(j))).length;
     $("#n-hidden").textContent = DATA.hidden.length;
 
     let note = `${l.length} job${l.length === 1 ? "" : "s"}`;
@@ -379,6 +395,7 @@
         else m.also_on.push({ platform: h.platform, url: h.url });
       }
       d.hidden = [...merged.values()];
+      d.marked = (d.marked || []).map((m) => ({ ...m, roles: m.roles || [] }));
       DATA = d;
       // Drop remembered filter values that no longer exist.
       F.roles = F.roles.filter((r) => r in d.roles);

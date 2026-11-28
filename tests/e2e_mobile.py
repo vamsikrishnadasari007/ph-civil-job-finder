@@ -5,13 +5,14 @@
 
 Read-only: it never enters the PIN or saves anything.
 """
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
 
 from playwright.sync_api import sync_playwright
 
-URL = "https://ph-civil-job-finder.vercel.app/"
+URL = os.environ.get("E2E_URL", "https://ph-civil-job-finder.vercel.app/")
 OUT = sys.argv[1]
 results = []
 
@@ -27,7 +28,7 @@ MANILA = timezone(timedelta(hours=8))
 def age_days(j, now):
     t = datetime.fromisoformat(j["posted_at"].replace("Z", "+00:00"))
     if j["posted_precision"] == "date":   # calendar days, Manila
-        return (now.astimezone(MANILA).date() - t.date()).days
+        return (now.astimezone(MANILA).date() - t.astimezone(MANILA).date()).days
     return (now - t).total_seconds() / 86400
 
 
@@ -91,7 +92,7 @@ with sync_playwright() as p:
               len(ks) == expect and not too_old and len(ks) >= prev, f"{len(ks)} jobs; too old: {too_old[:2]}")
         prev = len(ks)
     when = page.inner_text("#list .card .when")
-    check("card shows relative + exact time", bool(re.search(r"(ago|Today|Just now)", when)) and "·" in when, when)
+    check("card shows relative + exact time", bool(re.search(r"(ago|today|just now)", when, re.I)) and "·" in when, when)
 
     # ---------- role ----------
     for role in ["Site Engineer", "Cost Estimator", "Assistant Quantity Surveyor", "Office Engineer"]:
@@ -214,6 +215,34 @@ with sync_playwright() as p:
           len(ks) == expect_hidden and len(reasons) == len(ks) and len(set(ks)) == len(ks), f"{len(ks)} cards, {expect_hidden} expected")
     page.screenshot(path=f"{OUT}/5_hidden_tab.png")
     page.click('#tabs button[data-tab="all"]')
+
+    # ---------- Applied: every marked job, any age, time window ignored ----------
+    marks = page.evaluate("fetch('api/status', {cache: 'no-store'}).then(r => r.json())")
+    pool = {**{j["dedupe_key"]: j for j in data.get("marked", [])}, **hidden, **jobs}
+    want = {k for k, m in marks.items() if m.get("applied") and k in pool}
+    tap("f-time", "1")
+    page.click('#tabs button[data-tab="applied"]')
+    page.wait_for_timeout(200)
+    ks = cards()
+    check("Applied tab: every applied job, any age (time filter ignored)",
+          set(ks) == want and len(ks) == len(set(ks)) and page.inner_text("#n-applied").strip() == str(len(want)),
+          f"{len(ks)} cards, {len(want)} applied, tab says {page.inner_text('#n-applied')}")
+    check("Applied tab hides the 'Posted' time row", not page.is_visible("#f-time"))
+    old = [k for k in ks if age_days(pool[k], now) > 14.01]
+    check("Applied tab includes jobs older than 2 weeks", bool(old) or not any(age_days(pool[k], now) > 14.01 for k in want), f"{len(old)} older")
+    gone = page.eval_on_selector_all("#list .card .badge.why", "els => els.filter(e => e.textContent === 'Ad taken down').length")
+    check("Taken-down applied ads are badged", gone == sum(1 for k in want if pool[k].get("is_active") is False), f"{gone} badged")
+    page.screenshot(path=f"{OUT}/7_applied_tab.png")
+    page.click('#tabs button[data-tab="all"]')
+    page.wait_for_timeout(150)
+    check("All tab shows the 'Posted' row again", page.is_visible("#f-time"))
+    tap("f-time", "14")
+
+    # ---------- Bossjob dates are labelled as first-seen ----------
+    boss = [k for k in cards() if jobs.get(k, {}).get("platform") == "Bossjob"]
+    if boss:
+        w = page.inner_text(f'#list .card[data-k="{boss[0]}"] .when')
+        check("Bossjob card says 'First seen' (no posting date on Bossjob)", w.startswith("First seen") and "no posting date" in w, w)
 
     # ---------- bottom of page ----------
     page.locator("footer").scroll_into_view_if_needed()

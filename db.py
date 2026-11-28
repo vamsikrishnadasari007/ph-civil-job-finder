@@ -93,9 +93,17 @@ class DB:
         }, json={"is_active": False}, headers={"Prefer": "return=minimal"}))
 
     def purge(self, older_than_days: int) -> None:
+        """Delete old postings, except any she saved or marked applied: those stay so the
+        Saved / Applied tabs keep the job details after the ad ages out or is taken down."""
         cutoff = (datetime.now(timezone.utc) - timedelta(days=older_than_days)).isoformat()
-        self._check(self.c.delete("/postings", params={"posted_at": f"lt.{cutoff}"},
-                                  headers={"Prefer": "return=minimal"}))
+        marked = {r["dedupe_key"] for r in self.select_all(
+            "job_status", {"select": "dedupe_key", "or": "(saved.is.true,applied.is.true)"})}
+        old = self.select_all("postings", {"posted_at": f"lt.{cutoff}", "select": "id,dedupe_key"})
+        ids = [r["id"] for r in old if r["dedupe_key"] not in marked]
+        for i in range(0, len(ids), 100):
+            chunk = ",".join('"' + x.replace("\\", "\\\\").replace('"', '\\"') + '"' for x in ids[i:i + 100])
+            self._check(self.c.delete("/postings", params={"id": f"in.({chunk})"},
+                                      headers={"Prefer": "return=minimal"}))
 
     # ---------------- runs ----------------
     def last_ok(self) -> dict[str, datetime]:
