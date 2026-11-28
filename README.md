@@ -28,7 +28,7 @@ scheduler ─┬─ every 30 min: run_scrape.py --mode quick   (JobStreet+Kalibr
 |---|---|---|---|
 | JobStreet | `/{role}-jobs` pages, JSON island `window.SEEK_REDUX_DATA` | 3 h, own workflow `jobstreet.yml` | robots.txt disallows `/api/jobsearch/`, `/graphql` and `?page=`; ≤6 list + ≤10 detail pages per run |
 | Bossjob | `/jobs?keywords=` page 1, embedded Next.js / JobPosting JSON | 3 h | robots.txt disallows `?page=` |
-| Kalibrr | public job-board JSON | 30 min | |
+| Kalibrr | public job-board JSON | daily | IT/BPO board: almost never lists civil roles (0 matches in 200 runs), so checked once a day |
 | Indeed | python-jobspy | 1 h | |
 | LinkedIn | public guest pages | 3 h | |
 | PhilJobNet | off | – | Azure IP restriction: 403 from GitHub and the home PC (even robots.txt); never returned a page. Linked on the site instead |

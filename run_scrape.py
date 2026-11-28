@@ -37,7 +37,9 @@ COLLECTORS = {"JobStreet": jobstreet, "Kalibrr": kalibrr, "Indeed": indeed, "Lin
 # runners and to the home PC alike (even robots.txt), and it never once returned a page. The
 # site stays in config.EXTRA_LINKS so she can open it herself. To retry, add it back here.
 # Minutes between quick runs per site (GitHub's scheduler fires every 30 min).
-CADENCE_MIN = {"JobStreet": 180, "Kalibrr": 30, "Indeed": 60, "LinkedIn": 180,
+# Kalibrr is an IT/BPO board: 671 distinct jobs across all her keywords (Nov 2026) held no civil
+# role, its own site search agrees, and 200 runs never matched one. Once a day still catches a rare ad.
+CADENCE_MIN = {"JobStreet": 180, "Kalibrr": 1440, "Indeed": 60, "LinkedIn": 180,
                "Bossjob": 180, "Talent.com": 120, "Jobslin": 120, "Workable": 180,
                "Company sites": 360, "Alerts": 30}
 # Rationed sites: the cadence counts from the last ATTEMPT (a block does not make them retry
