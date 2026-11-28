@@ -1,12 +1,8 @@
 name: JobStreet
 
-# JobStreet is rationed: role pages only (robots.txt), ≤16 requests per run, every 3 hours.
-# Two cron slots per 3 h because GitHub drops scheduled runs at busy times; the runner's own
-# cadence check (180 min from the last attempt) makes the second one a no-op when the first ran.
+# Manual only. Cloudflare blocks GitHub's runner IPs (1020 firewall rule), so a scheduled run
+# here can never succeed and would only write a failed JobStreet status to the site.
 on:
-  schedule:
-    - cron: "23 */3 * * *"
-    - cron: "41 */3 * * *"
   workflow_dispatch:
 
 concurrency:
