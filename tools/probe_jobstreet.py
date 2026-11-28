@@ -97,7 +97,7 @@ def run_diag() -> None:
         for h in ("cf-ray", "cf-mitigated", "server", "retry-after"):
             print(f"probe: header {h}={hdr.get(h)}")
         print(f"probe: cloudflare error code = {codes[0] if codes else '(none in text)'}")
-        print(f"probe: visible text[:600] = {text[:600]}")
+        print(f"probe: visible text[:1600] = {text[:1600]}")
         browser.close()
 
 
