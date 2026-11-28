@@ -114,13 +114,13 @@ AREAS = ["Metro Manila", "Cavite", "Laguna", "Rizal", "Bulacan", "Pampanga", "Ba
 
 
 def areas() -> list[str]:
-    """Two areas per run, advancing each hour, so all seven are covered in four runs."""
+    """Two areas per run, advancing hourly, so all seven are covered in four runs."""
     i = int(time.time() // 3600) % len(AREAS)
     return [AREAS[i], AREAS[(i + 3) % len(AREAS)]]
 
 
 def list_urls() -> list[str]:
-    out = []
+    out: list[str] = []
     for a in areas():
         slug = a.replace(" ", "-")
         out += [f"{BASE}/{s}-jobs/in-{slug}" for s in SLUGS[:MAX_SLUGS]]
@@ -157,90 +157,13 @@ def _sweep(visit, urls, t0, log) -> tuple[dict[str, Job], int, int]:
     return found, tried, blocked
 
 
-AREAS = ["Metro Manila", "Cavite", "Laguna", "Rizal", "Bulacan", "Pampanga", "Batangas"]
-
-
-def area() -> str:
-    """One target area per run, rotated hourly, so a sweep stays in-area without extra requests."""
-    return AREAS[int(time.time() // 3600) % len(AREAS)]
-
-
-def list_urls() -> list[str]:
-    a = area().replace(" ", "-")
-    return [f"{BASE}/{s}-jobs/in-{a}" for s in SLUGS[:MAX_SLUGS]]
-
-
-def national_urls() -> list[str]:
-    return [f"{BASE}/{s}-jobs" for s in SLUGS[:MAX_SLUGS]]
-
-
-def _sweep(visit, urls, t0, log) -> tuple[dict[str, Job], int, int]:
-    found: dict[str, Job] = {}
-    tried = blocked = 0
-    for i, url in enumerate(urls):
-        if i:
-            pause = random.uniform(*PAUSE)
-            if WALL_S - (monotonic() - t0) < pause + 10:
-                break
-            sleep(pause)
-        tried += 1
-        try:
-            rows = parse_page(visit(url))
-        except Exception as e:
-            blocked += 1
-            log(f"  JobStreet: {type(e).__name__}: {e}")
-            continue
-        if not rows:
-            blocked += 1
-            log(f"  JobStreet: BLOCKED {url}")
-            continue
-        for j in rows:
-            found.setdefault(j.platform_id, j)
-        log(f"  JobStreet: {len(rows)} postings from {url}")
-    return found, tried, blocked
-
-
-AREAS = ["Metro Manila", "Cavite", "Laguna", "Rizal", "Bulacan", "Pampanga", "Batangas"]
-
-
-def area() -> str:
-    """One target area per run, rotated hourly, so a sweep stays in-area without extra requests."""
-    return AREAS[int(time.time() // 3600) % len(AREAS)]
-
-
-def list_urls() -> list[str]:
-    a = area().replace(" ", "-")
-    return [f"{BASE}/{s}-jobs/in-{a}" for s in SLUGS[:MAX_SLUGS]]
-
-
-def national_urls() -> list[str]:
-    return [f"{BASE}/{s}-jobs" for s in SLUGS[:MAX_SLUGS]]
-
-
-def _sweep(visit, urls, t0, log) -> tuple[dict[str, Job], int, int]:
-    found: dict[str, Job] = {}
-    tried = blocked = 0
-    for i, url in enumerate(urls):
-        if i:
-            pause = random.uniform(*PAUSE)
-            if WALL_S - (monotonic() - t0) < pause + 10:
-                break
-            sleep(pause)
-        tried += 1
-        try:
-            rows = parse_page(visit(url))
-        except Exception as e:
-            blocked += 1
-            log(f"  JobStreet: {type(e).__name__}: {e}")
-            continue
-        if not rows:
-            blocked += 1
-            log(f"  JobStreet: BLOCKED {url}")
-            continue
-        for j in rows:
-            found.setdefault(j.platform_id, j)
-        log(f"  JobStreet: {len(rows)} postings from {url}")
-    return found, tried, blocked
+def _backlog(known: dict) -> list[str]:
+    """Known ids that still only have a teaser, newest first. Fetched directly so the
+    backlog drains even when an ad never reappears on a swept page."""
+    rows = [(v.get("first_seen") or "", k) for k, v in known.items()
+            if not v.get("has_description")]
+    rows.sort(reverse=True)
+    return [k for _, k in rows]
 
 
 def run(visit, known=None, log=print) -> list[Job]:
@@ -249,7 +172,7 @@ def run(visit, known=None, log=print) -> list[Job]:
 
     found, tried, blocked = _sweep(visit, list_urls(), t0, log)
     if tried and blocked == tried:
-        log(f"  JobStreet: area path '{area()}' gave nothing; retrying national")
+        log(f"  JobStreet: '{', '.join(areas())}' gave nothing; retrying national")
         found, tried, blocked = _sweep(visit, national_urls(), t0, log)
     if tried and blocked == tried:
         raise Blocked(f"JobStreet: no island on any of {tried} pages")
@@ -257,8 +180,11 @@ def run(visit, known=None, log=print) -> list[Job]:
     jobs = [j for j in found.values() if match_roles(j.title)]
     need = [j for j in jobs if not prefilter_reason(j) and len(j.description) < SHORT_DESC
             and (j.platform_id not in known
-                 or known[j.platform_id].get("has_description") is False)]
-    log(f"  JobStreet: {len(found)} postings, {len(jobs)} match her roles, {len(need)} need a description")
+                 or not known[j.platform_id].get("has_description"))]
+    have = {j.platform_id for j in need}
+    backlog = [pid for pid in _backlog(known) if pid not in have and pid not in found]
+    log(f"  JobStreet: {len(found)} postings, {len(jobs)} match her roles, "
+        f"{len(need)} need a description, {len(backlog)} backlog")
 
     for j in need[:MAX_DETAILS]:
         pause = random.uniform(*PAUSE)
@@ -271,6 +197,24 @@ def run(visit, known=None, log=print) -> list[Job]:
             continue
         if len(text) > len(j.description):
             j.description = text
+
+    room = MAX_DETAILS - min(len(need), MAX_DETAILS)
+    for pid in backlog[:max(0, room)]:
+        pause = random.uniform(*PAUSE)
+        if WALL_S - (monotonic() - t0) < pause + 10:
+            break
+        sleep(pause)
+        try:
+            html = visit(f"{BASE}/job/{pid}")
+        except Exception:
+            continue
+        for d in _jobs(island(html)):
+            if _s(d.get("id") or d.get("jobId")) == _s(pid):
+                extra = to_job(d)
+                if extra and len(extra.description) > SHORT_DESC:
+                    extra.posted_at = extra.posted_at or known.get(pid, {}).get("first_seen", "")
+                    jobs.append(extra)
+                break
     return jobs
 
 

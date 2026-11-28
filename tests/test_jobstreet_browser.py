@@ -51,7 +51,7 @@ def test_known_without_description_is_fetched():
         calls.append(u)
         return page
 
-    known = {"91112223": {"has_description": False}, "91112224": {"has_description": False}}
+    known = {"91112223": {"has_description": None}, "91112224": {"has_description": None}}
     jsb.run(visit, known=known, log=lambda m: None)
     assert sum(1 for c in calls if "/job/" in c) == 2
 
@@ -75,3 +75,17 @@ def test_areas_cover_all_seven_in_four_runs(monkeypatch):
         monkeypatch.setattr(jsb.time, "time", lambda h=h: h * 3600)
         seen.update(jsb.areas())
     assert seen == set(jsb.AREAS)
+
+
+def test_backlog_is_fetched_when_pages_are_all_described():
+    page = fx("jobstreet_island.html")
+    calls = []
+
+    def visit(u):
+        calls.append(u)
+        return page
+
+    known = {"91112223": {"has_description": True}, "91112224": {"has_description": True},
+             "99900001": {"has_description": False, "first_seen": "2026-11-01T00:00:00Z"}}
+    jsb.run(visit, known=known, log=lambda m: None)
+    assert sum(1 for c in calls if c.endswith("/job/99900001")) == 1
