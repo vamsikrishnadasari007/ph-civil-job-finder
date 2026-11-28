@@ -123,6 +123,8 @@ def is_senior(title: str, description: str) -> bool:
 
 def area_of(location: str, address: str = "") -> str:
     text = f"{location} {address}".lower()
+    if "," in location and location.rsplit(",", 1)[1].strip().lower() in config.OTHER_PROVINCES:
+        return ""                                   # "<town>, <province outside her areas>"
     for area, words in config.AREAS.items():
         if any(re.search(r"\b" + re.escape(w) + r"\b", text) for w in words):
             return area

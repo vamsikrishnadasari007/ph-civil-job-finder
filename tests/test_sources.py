@@ -351,3 +351,11 @@ def test_jobslin_collect(monkeypatch):
     monkeypatch.setattr(jobslin, "fetch", lambda c, url: "<html>Just a moment...</html>")
     with pytest.raises(Blocked):
         jobslin.collect(log=lambda m: None)
+
+
+def test_town_in_other_province_is_outside():
+    from pipeline.filters import area_of
+    assert area_of("PLaridel, Quezon") == ""                 # Quezon province, not Plaridel, Bulacan
+    assert area_of("Plaridel, Bulacan") == "Bulacan"
+    assert area_of("EDSA, Quezon City, Metro Manila") == "Metro Manila"
+    assert area_of("Talisay, Cebu") == ""

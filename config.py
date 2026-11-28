@@ -99,6 +99,16 @@ AREAS = {
     "Pampanga": ["pampanga", "san fernando", "angeles", "clark", "mabalacat"],
     "Batangas": ["batangas", "lipa", "tanauan", "sto. tomas", "santo tomas"],
 }
+# A location ending in one of these provinces is outside her areas even when the town name also
+# exists nearby ("Plaridel, Quezon" is not Plaridel, Bulacan; "Quezon" alone is the province).
+OTHER_PROVINCES = {
+    "quezon", "quezon province", "nueva ecija", "tarlac", "pangasinan", "zambales", "bataan", "aurora",
+    "batangas province", "mindoro", "oriental mindoro", "occidental mindoro", "marinduque", "palawan",
+    "albay", "camarines sur", "camarines norte", "sorsogon", "benguet", "la union", "ilocos norte",
+    "ilocos sur", "isabela", "cagayan", "nueva vizcaya", "cebu", "bohol", "leyte", "samar", "iloilo",
+    "negros occidental", "negros oriental", "capiz", "aklan", "antique", "davao", "davao del sur",
+    "davao del norte", "misamis oriental", "south cotabato", "zamboanga del sur", "bukidnon",
+}
 # Search areas sent to the job sites.
 SEARCH_LOCATIONS = ["Metro Manila", "Cavite", "Laguna", "Rizal", "Bulacan", "Pampanga", "Batangas"]
 
