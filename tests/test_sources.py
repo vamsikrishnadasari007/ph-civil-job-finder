@@ -226,3 +226,41 @@ def test_talent_collect_filters_and_blocks(monkeypatch):
     monkeypatch.setattr(talent, "client", lambda **h: C("<html>Just a moment...</html>"))
     with pytest.raises(Blocked):
         talent.collect(log=lambda m: None)
+
+
+# ------------------------------------------------------------------ Workable
+from collectors import workable  # noqa: E402
+
+WK_JOB = {"id": "w-1", "state": "published", "title": "Quantity Surveyor",
+          "company": {"title": "Twoconnect", "website": "http://twoconnect.com.au"},
+          "url": "https://jobs.workable.com/view/abc/quantity-surveyor", "workplace": "remote",
+          "location": {"city": "", "subregion": "Metro Manila", "countryName": "Philippines"},
+          "created": "2026-11-26T06:39:11.084Z", "employmentType": "Full-time",
+          "description": "<p>Prepare BOQs.</p>", "requirementsSection": "<ul><li>Fresh graduates welcome</li></ul>"}
+
+
+def test_workable_fields_and_filters(monkeypatch):
+    import datetime as dt
+    j = workable.to_job(WK_JOB)
+    assert (j.platform, j.title, j.company, j.location) == ("Workable", "Quantity Surveyor", "Twoconnect", "Metro Manila")
+    assert j.work_type == "Full-time, Remote" and "Fresh graduates welcome" in j.description
+    old = dict(WK_JOB, id="w-2", created="2025-01-01T00:00:00Z")
+    sre = dict(WK_JOB, id="w-3", title="Site Reliability Engineer")
+
+    class C:
+        def get(self, url, params=None):
+            return type("R", (), {"status_code": 200, "json": lambda s: {"jobs": [WK_JOB, old, sre]}})()
+
+    monkeypatch.setattr(workable, "sleep", lambda s: None)
+    monkeypatch.setattr(workable, "client", lambda **h: C())
+    monkeypatch.setattr(workable, "datetime", type("D", (dt.datetime,), {
+        "now": classmethod(lambda cls, tz=None: dt.datetime(2026, 11, 28, tzinfo=dt.timezone.utc))}))
+    assert [x.platform_id for x in workable.collect(log=lambda m: None)] == ["w-1"]
+
+    class Bad:
+        def get(self, url, params=None):
+            return type("R", (), {"status_code": 403, "json": lambda s: {}})()
+
+    monkeypatch.setattr(workable, "client", lambda **h: Bad())
+    with pytest.raises(Blocked):
+        workable.collect(log=lambda m: None)
