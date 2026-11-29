@@ -8,7 +8,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install curl_cffi
       - name: WARP
         run: |
           curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
@@ -18,22 +17,6 @@ jobs:
           warp-cli --accept-tos connect || warp-cli connect
           sleep 8
           curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E "^(ip|warp)="
-      - name: curl_cffi
-        run: |
-          python - <<'PY2'
-          import time
-          import curl_cffi.requests as r
-          URLS = [
-              "https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila",
-              "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite",
-              "https://ph.jobstreet.com/cost-estimator-jobs/in-Laguna",
-          ]
-          for i, u in enumerate(URLS):
-              x = r.get(u, impersonate="chrome", timeout=40)
-              print(f"[{i}] status={x.status_code} cf-mitigated={x.headers.get('cf-mitigated')} "
-                    f"island={'SEEK_REDUX_DATA' in x.text} bytes={len(x.text)}")
-              time.sleep(5)
-          PY2
       - name: chromium
         run: |
           wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
