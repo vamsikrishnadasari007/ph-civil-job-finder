@@ -23,14 +23,14 @@ jobs:
           wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           sudo apt-get install -y /tmp/chrome.deb
           pip install playwright
-          xvfb-run -a python - <<'PY2'
+          xvfb-run -a python -u - <<'PY2'
           import subprocess, time, urllib.request
           from playwright.sync_api import sync_playwright
           URL = "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite"
           proc = subprocess.Popen([
               "/usr/bin/google-chrome", "--remote-debugging-port=9333",
               "--user-data-dir=/tmp/jscdp", "--no-first-run",
-              "--no-default-browser-check", "--window-size=1366,900", "about:blank",
+              "--no-default-browser-check", "--window-size=1366,900", "--enable-unsafe-swiftshader", "about:blank",
           ])
           for _ in range(30):
               try:
