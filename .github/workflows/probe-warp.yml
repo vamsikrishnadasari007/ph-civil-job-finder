@@ -21,10 +21,18 @@ jobs:
       - name: curl_cffi
         run: |
           python - <<'PY2'
+          import time
           import curl_cffi.requests as r
-          x = r.get("https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila", impersonate="chrome", timeout=40)
-          print("status", x.status_code, "cf-mitigated", x.headers.get("cf-mitigated"),
-                "island", "SEEK_REDUX_DATA" in x.text, "bytes", len(x.text))
+          URLS = [
+              "https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila",
+              "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite",
+              "https://ph.jobstreet.com/cost-estimator-jobs/in-Laguna",
+          ]
+          for i, u in enumerate(URLS):
+              x = r.get(u, impersonate="chrome", timeout=40)
+              print(f"[{i}] status={x.status_code} cf-mitigated={x.headers.get('cf-mitigated')} "
+                    f"island={'SEEK_REDUX_DATA' in x.text} bytes={len(x.text)}")
+              time.sleep(5)
           PY2
       - name: chromium
         run: |
@@ -34,16 +42,25 @@ jobs:
           xvfb-run -a python - <<'PY2'
           import time
           from playwright.sync_api import sync_playwright
+          URLS = [
+              "https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila",
+              "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite",
+              "https://ph.jobstreet.com/cost-estimator-jobs/in-Laguna",
+          ]
           with sync_playwright() as p:
               b = p.chromium.launch(channel="chrome", headless=False,
                                     args=["--disable-blink-features=AutomationControlled"])
-              c = b.new_context(locale="en-PH", timezone_id="Asia/Manila", viewport={"width":1366,"height":850})
+              c = b.new_context(locale="en-PH", timezone_id="Asia/Manila",
+                                viewport={"width": 1366, "height": 850})
               c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
               pg = c.new_page()
-              pg.goto("https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila", wait_until="domcontentloaded", timeout=60000)
-              t = time.time()
-              while time.time() - t < 45 and "Just a moment" in pg.title(): time.sleep(2)
-              h = pg.content()
-              print("title:", pg.title()[:80], "island:", "SEEK_REDUX_DATA" in h, "bytes:", len(h))
+              for i, u in enumerate(URLS):
+                  pg.goto(u, wait_until="domcontentloaded", timeout=60000)
+                  t = time.time()
+                  while time.time() - t < 40 and "Just a moment" in pg.title():
+                      time.sleep(2)
+                  h = pg.content()
+                  print(f"[{i}] title={pg.title()[:50]!r} island={'SEEK_REDUX_DATA' in h} bytes={len(h)}")
+                  time.sleep(5)
               b.close()
           PY2
