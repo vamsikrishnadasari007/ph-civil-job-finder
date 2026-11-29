@@ -17,33 +17,44 @@ jobs:
           warp-cli --accept-tos connect || warp-cli connect
           sleep 8
           curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E "^(ip|warp)="
-      - name: chromium
+      - name: chromium-cdp
         run: |
           wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           sudo apt-get install -y /tmp/chrome.deb
           pip install playwright
           xvfb-run -a python - <<'PY2'
-          import time
+          import subprocess, time, urllib.request
           from playwright.sync_api import sync_playwright
           URLS = [
               "https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila",
               "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite",
               "https://ph.jobstreet.com/cost-estimator-jobs/in-Laguna",
           ]
-          with sync_playwright() as p:
-              b = p.chromium.launch(channel="chrome", headless=False,
-                                    args=["--disable-blink-features=AutomationControlled"])
-              c = b.new_context(locale="en-PH", timezone_id="Asia/Manila",
-                                viewport={"width": 1366, "height": 850})
-              c.add_init_script("Object.defineProperty(navigator,'webdriver',{get:()=>undefined})")
-              pg = c.new_page()
-              for i, u in enumerate(URLS):
-                  pg.goto(u, wait_until="domcontentloaded", timeout=60000)
-                  t = time.time()
-                  while time.time() - t < 40 and "Just a moment" in pg.title():
-                      time.sleep(2)
-                  h = pg.content()
-                  print(f"[{i}] title={pg.title()[:50]!r} island={'SEEK_REDUX_DATA' in h} bytes={len(h)}")
-                  time.sleep(5)
-              b.close()
+          proc = subprocess.Popen([
+              "/usr/bin/google-chrome", "--remote-debugging-port=9333",
+              "--user-data-dir=/tmp/jscdp", "--no-first-run",
+              "--no-default-browser-check", "--window-size=1366,900", "about:blank",
+          ])
+          for _ in range(30):
+              try:
+                  urllib.request.urlopen("http://127.0.0.1:9333/json/version", timeout=1)
+                  break
+              except Exception:
+                  time.sleep(1)
+          pw = sync_playwright().start()
+          b = pw.chromium.connect_over_cdp("http://127.0.0.1:9333")
+          c = b.contexts[0]
+          pg = c.pages[0] if c.pages else c.new_page()
+          print("webdriver:", pg.evaluate("navigator.webdriver"))
+          for i, u in enumerate(URLS):
+              pg.goto(u, wait_until="domcontentloaded", timeout=60000)
+              t = time.time()
+              while time.time() - t < 40 and "Just a moment" in pg.title():
+                  time.sleep(2)
+              h = pg.content()
+              print(f"[{i}] title={pg.title()[:50]!r} island={'SEEK_REDUX_DATA' in h} bytes={len(h)}")
+              time.sleep(5)
+          b.close()
+          pw.stop()
+          proc.terminate()
           PY2
