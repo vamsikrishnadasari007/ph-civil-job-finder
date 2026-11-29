@@ -12,26 +12,25 @@ jobs:
         run: |
           curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
-          sudo apt-get update -qq && sudo apt-get install -y cloudflare-warp
+          sudo apt-get update -qq && sudo apt-get install -y cloudflare-warp xvfb
           warp-cli --accept-tos registration new || warp-cli registration new
           warp-cli --accept-tos connect || warp-cli connect
           sleep 8
           curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E "^(ip|warp)="
       - name: curl_cffi
         run: |
-          python - <<'PY'
+          python - <<'PY2'
           import curl_cffi.requests as r
           x = r.get("https://ph.jobstreet.com/site-engineer-jobs/in-Metro-Manila", impersonate="chrome", timeout=40)
           print("status", x.status_code, "cf-mitigated", x.headers.get("cf-mitigated"),
                 "island", "SEEK_REDUX_DATA" in x.text, "bytes", len(x.text))
-          PY
+          PY2
       - name: chromium
         run: |
-          sudo apt-get install -y xvfb
           wget -q -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
           sudo apt-get install -y /tmp/chrome.deb
           pip install playwright
-          xvfb-run -a python - <<'PY'
+          xvfb-run -a python - <<'PY2'
           import time
           from playwright.sync_api import sync_playwright
           with sync_playwright() as p:
@@ -46,4 +45,4 @@ jobs:
               h = pg.content()
               print("title:", pg.title()[:80], "island:", "SEEK_REDUX_DATA" in h, "bytes:", len(h))
               b.close()
-          PY
+          PY2
