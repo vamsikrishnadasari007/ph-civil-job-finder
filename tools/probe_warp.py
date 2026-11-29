@@ -4,9 +4,14 @@ from playwright.sync_api import sync_playwright
 URL = "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite"
 ATTEMPTS, SETTLE = 4, 120
 
+def set_family(fam: str) -> None:
+    off = "1" if fam == "v4" else "0"
+    for key in ("all", "default"):
+        subprocess.run(["sudo", "sysctl", "-w", f"net.ipv6.conf.{key}.disable_ipv6={off}"],
+                       capture_output=True)
+    time.sleep(2)
+
 def warp_reset() -> str:
-    subprocess.run(["sudo", "sysctl", "-w", "net.ipv6.conf.all.disable_ipv6=1"], capture_output=True)
-    subprocess.run(["sudo", "sysctl", "-w", "net.ipv6.conf.default.disable_ipv6=1"], capture_output=True)
     for cmd in (["disconnect"], ["registration", "delete"]):
         subprocess.run(["warp-cli", "--accept-tos", *cmd], capture_output=True)
     subprocess.run(["warp-cli", "--accept-tos", "registration", "new"], capture_output=True)
@@ -22,18 +27,21 @@ def warp_reset() -> str:
     except Exception:
         return "?"
 
-def attempt(n: int) -> str:
+def attempt(n: int, fam: str) -> str:
+    set_family(fam)
     addr = warp_reset()
-    print(f"--- attempt {n}: egress {addr}", flush=True)
+    print(f"--- attempt {n} [{fam}]: egress {addr}", flush=True)
     if "warp=off" in addr:
         return "no-warp"
-    if "(v6)" in addr:
-        print("still IPv6 - sysctl did not take", flush=True)
+    got = "v4" if "(v4)" in addr else "v6"
+    if got != fam:
+        print(f"family mismatch: asked {fam}, got {got}", flush=True)
     proc = subprocess.Popen([
         "/usr/bin/google-chrome", "--remote-debugging-port=9333",
         "--user-data-dir=/tmp/jscdp", "--no-first-run", "--no-default-browser-check",
         "--window-size=1366,900", "--enable-unsafe-swiftshader", "about:blank",
     ])
+    b = pw = None
     try:
         for _ in range(30):
             try:
@@ -64,18 +72,20 @@ def attempt(n: int) -> str:
         return "stalled"
     finally:
         try:
-            b.close(); pw.stop()
+            if b: b.close()
+            if pw: pw.stop()
         except Exception:
             pass
         proc.terminate()
         time.sleep(3)
 
 for n in range(1, ATTEMPTS + 1):
-    v = attempt(n)
+    fam = "v4" if n % 2 else "v6"
+    v = attempt(n, fam)
     if v in ("cleared", "stalled"):
-        print(f"FINAL: {v} on attempt {n}", flush=True)
+        print(f"FINAL: {v} on attempt {n} ({fam})", flush=True)
         break
     if n < ATTEMPTS:
-        print("rotating address", flush=True)
+        print("rotating", flush=True)
 else:
     print("FINAL: all attempts 1020", flush=True)
