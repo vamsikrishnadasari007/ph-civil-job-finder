@@ -1,7 +1,7 @@
-import subprocess, time, urllib.request
+import os, subprocess, time, urllib.request
 from playwright.sync_api import sync_playwright
 
-URL = "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite"
+URL = os.environ.get("PROBE_URL", "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite")
 ATTEMPTS, SETTLE = 4, 120
 
 def set_family(fam: str) -> None:
