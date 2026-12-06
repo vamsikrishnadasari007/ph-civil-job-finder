@@ -2,7 +2,7 @@ import os, subprocess, time, urllib.request
 from playwright.sync_api import sync_playwright
 
 URL = os.environ.get("PROBE_URL", "https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite")
-ATTEMPTS, SETTLE = 4, 120
+ATTEMPTS, SETTLE = 1, 120
 
 def set_family(fam: str) -> None:
     off = "1" if fam == "v4" else "0"
@@ -13,9 +13,8 @@ def set_family(fam: str) -> None:
 
 def warp_reset() -> str:
     for cmd in (["disconnect"], ["registration", "delete"]):
-        subprocess.run(["warp-cli", "--accept-tos", *cmd], capture_output=True)
-    subprocess.run(["warp-cli", "--accept-tos", "registration", "new"], capture_output=True)
-    subprocess.run(["warp-cli", "--accept-tos", "connect"], capture_output=True)
+        pass  # warp off for this probe
+    pass  # warp off for this probe
     time.sleep(8)
     try:
         out = subprocess.run(["curl", "-s", "https://www.cloudflare.com/cdn-cgi/trace"],
@@ -31,8 +30,6 @@ def attempt(n: int, fam: str) -> str:
     set_family(fam)
     addr = warp_reset()
     print(f"--- attempt {n} [{fam}]: egress {addr}", flush=True)
-    if "warp=off" in addr:
-        return "no-warp"
     got = "v4" if "(v4)" in addr else "v6"
     if got != fam:
         print(f"family mismatch: asked {fam}, got {got}", flush=True)

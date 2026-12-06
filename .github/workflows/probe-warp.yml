@@ -14,8 +14,8 @@ jobs:
           curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor -o /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
           echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list >/dev/null
           sudo apt-get update -qq && sudo apt-get install -y cloudflare-warp xvfb
-          warp-cli --accept-tos registration new || warp-cli registration new
-          warp-cli --accept-tos connect || warp-cli connect
+          # warp-cli --accept-tos registration new || warp-cli registration new
+          # warp-cli --accept-tos connect || warp-cli connect
           sleep 8
           curl -s https://www.cloudflare.com/cdn-cgi/trace | grep -E "^(ip|warp)="
       - name: settle
@@ -25,4 +25,4 @@ jobs:
           pip install playwright
           xvfb-run -a python -u tools/probe_warp.py
         env:
-          PROBE_URL: https://crimson-sun-81fc.dasarivamsikrishna07.workers.dev/civil-engineer-jobs/in-Cavite
+          PROBE_URL: https://ph.jobstreet.com/civil-engineer-jobs/in-Cavite
