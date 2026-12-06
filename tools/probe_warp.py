@@ -36,7 +36,9 @@ def attempt(n: int, fam: str) -> str:
     proc = subprocess.Popen([
         "/usr/bin/google-chrome", "--remote-debugging-port=9333",
         "--user-data-dir=/tmp/jscdp", "--no-first-run", "--no-default-browser-check",
-        "--window-size=1366,900", "--enable-unsafe-swiftshader", "about:blank",
+        "--window-size=1366,900", "--enable-unsafe-swiftshader",
+        "--disable-blink-features=AutomationControlled",
+        "--disable-features=IsolateOrigins,site-per-process", "--lang=en-US", "about:blank",
     ])
     b = pw = None
     try:
@@ -55,6 +57,21 @@ def attempt(n: int, fam: str) -> str:
         if "Attention Required" in pg.title():
             print("verdict: 1020", flush=True)
             return "1020"
+        try:
+            pg.bring_to_front()
+            pg.mouse.move(680, 450)
+            pg.wait_for_timeout(4000)
+            fr = pg.query_selector("iframe[src*='challenges.cloudflare.com']")
+            if fr and fr.bounding_box():
+                bb = fr.bounding_box()
+                pg.mouse.move(bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2)
+                pg.wait_for_timeout(300)
+                pg.mouse.click(bb["x"] + bb["width"] / 2, bb["y"] + bb["height"] / 2)
+                print("clicked turnstile box", flush=True)
+            else:
+                print("no turnstile iframe found", flush=True)
+        except Exception as e:
+            print("click failed:", e, flush=True)
         for s in range(0, SETTLE + 1, 10):
             h = pg.content()
             print(f"t+{s:03d}s title={pg.title()[:45]!r} island={'SEEK_REDUX_DATA' in h} bytes={len(h)}", flush=True)
