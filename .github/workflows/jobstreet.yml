@@ -21,6 +21,7 @@ jobs:
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      JOBSTREET_HTTP: "1"    # runners have no Chrome; use the plain-HTTP collector
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

@@ -13,6 +13,7 @@ and shown on the website.
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from collections import Counter
@@ -23,7 +24,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import config  # noqa: E402
 from collectors import alerts, bossjob, companies, indeed, jobslin, jobstreet, kalibrr, linkedin, talent, workable  # noqa: E402
-from collectors import jobstreet_browser as jobstreet  # noqa: E402
+# JobStreet: real Chrome on the home PC by default. JOBSTREET_HTTP=1 (GitHub runners, which have
+# no Chrome/Playwright) uses the plain-HTTP collector instead.
+if os.environ.get("JOBSTREET_HTTP") != "1":
+    from collectors import jobstreet_browser as jobstreet  # noqa: E402
 from collectors.http import Blocked, RateLimited  # noqa: E402
 from pipeline import extract  # noqa: E402
 from pipeline.dedupe import dedupe_key  # noqa: E402
