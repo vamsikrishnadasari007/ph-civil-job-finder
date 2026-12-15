@@ -102,5 +102,5 @@ def collect(mode: str = "full", known: dict | None = None, log=print) -> list[Jo
         if node:
             j.description = html_to_text(node.html)
     if blocked and not found:
-        raise RuntimeError("rate-limited by LinkedIn before any results")
+        raise RateLimited("rate-limited by LinkedIn before any results")
     return jobs

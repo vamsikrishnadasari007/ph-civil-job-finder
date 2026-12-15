@@ -247,6 +247,27 @@ def _settle(page) -> None:
         page.wait_for_timeout(2000)
 
 
+def _content(page, tries: int = 5) -> str:
+    """page.content(), waiting out a navigation still in flight.
+
+    After the Cloudflare check passes, the page often reloads itself; reading it at that
+    moment raises "page is navigating and changing the content". Wait for the new page
+    to load and read again instead of failing the whole run.
+    """
+    for i in range(tries):
+        try:
+            return page.content()
+        except Exception as e:
+            if "navigating" not in str(e) or i == tries - 1:
+                raise
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=15_000)
+            except Exception:
+                pass
+            page.wait_for_timeout(1000)
+    raise AssertionError("unreachable")
+
+
 def _chrome() -> str:
     for c in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
               r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
@@ -286,7 +307,7 @@ def collect(mode: str = "quick", known: dict | None = None, log=print) -> list[J
     def visit(page, url: str) -> str:
         page.goto(url, wait_until="domcontentloaded", timeout=60_000)
         _settle(page)
-        return page.content()
+        return _content(page)
 
     proc, pw, browser, page = _open()
     try:

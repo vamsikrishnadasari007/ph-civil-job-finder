@@ -4,6 +4,11 @@ name: JobStreet
 # here can never succeed and would only write a failed JobStreet status to the site.
 on:
   workflow_dispatch:
+    inputs:
+      check_only:
+        description: "Only test whether JobStreet lets the runner in (forced, nothing saved)"
+        type: boolean
+        default: false
 
 concurrency:
   group: jobstreet
@@ -25,4 +30,11 @@ jobs:
       - run: pip install -r requirements.txt
       - run: python -m pytest -q tests
       - name: JobStreet
-        run: python run_scrape.py --mode quick --only jobstreet
+        env:
+          CHECK_ONLY: ${{ inputs.check_only }}
+        run: |
+          if [ "$CHECK_ONLY" = "true" ]; then
+            python run_scrape.py --mode quick --only jobstreet --force --dry-run
+          else
+            python run_scrape.py --mode quick --only jobstreet
+          fi

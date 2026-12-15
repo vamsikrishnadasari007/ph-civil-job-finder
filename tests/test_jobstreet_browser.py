@@ -146,3 +146,36 @@ def test_card_without_job_url_links_and_fetches_detail_page():
     assert jobs[0].url == f"{jsb.BASE}/job/{DETAIL_ID}"
     assert calls.count(f"{jsb.BASE}/job/{DETAIL_ID}") == 1
     assert jobs[0].description.startswith("About SMEC")
+
+
+class _NavPage:
+    """Fake page whose first reads fail like Playwright does mid-navigation."""
+    def __init__(self, fails, err="Page.content: Unable to retrieve content because the page is navigating and changing the content."):
+        self.fails, self.err, self.waits = fails, err, 0
+    def content(self):
+        if self.fails:
+            self.fails -= 1
+            raise RuntimeError(self.err)
+        return "<html>ok</html>"
+    def wait_for_load_state(self, *a, **k):
+        self.waits += 1
+    def wait_for_timeout(self, ms):
+        pass
+
+
+def test_content_waits_out_navigation():
+    page = _NavPage(fails=2)
+    assert jsb._content(page) == "<html>ok</html>"
+    assert page.waits == 2
+
+
+def test_content_gives_up_after_tries():
+    import pytest
+    with pytest.raises(RuntimeError):
+        jsb._content(_NavPage(fails=9), tries=3)
+
+
+def test_content_does_not_swallow_other_errors():
+    import pytest
+    with pytest.raises(RuntimeError, match="boom"):
+        jsb._content(_NavPage(fails=1, err="boom"))
